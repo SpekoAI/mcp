@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.66
+
+- `sessions.phone.create`: the description gives the shape of a call to a person: firstMessage carries the AI disclosure and the first question, clear answers are final, and accuracy checks stay unspoken. The body description lists `timezone` (IANA). Existing sentences were condensed so every profile stays under the 2,048-byte field cap (#4081).
+- `sessions.phone.create`: an inline prompt that reads like a spec sheet (over 1,200 characters, "do not confuse" notes, spelling instructions, a long read-back, or a firstMessage with no question) gets non-blocking `promptAdvice` in the result, ending with the target shape. The call itself is not changed. `SPEKO_MCP_PROMPT_ADVICE=off` turns it off (#4081).
+- `phone_numbers.create`: a `PHONE_NUMBER_PAYMENT_REQUIRED` refusal says that buying a number needs one paid top-up of any amount, from $5, until the workspace's business verification is approved. On hosts that show no prices it says that a dedicated number is not available on the current balance or plan and that nothing was charged.
+- `audio.transcribe`: a refused signed storage link logs Cloud Storage's error code and the host, never the URL, and an expired link is told apart from other refusals (#4075).
+- The handwritten tool list no longer registers the 13 tools that the manifest also registers. Every profile serves the same tools as before, and the startup warnings are gone. Expected 4xx errors log at WARNING without a traceback (#4075).
+
 ## 0.2.65
 
 - `calls.recording.get` and `sessions.recording.get`: a recording past Speko's 30-day retention now answers 404 with status `expired`, and the error tells the model the audio was deleted and not to retry. It used to fall through to the wording that suggests checking again.
