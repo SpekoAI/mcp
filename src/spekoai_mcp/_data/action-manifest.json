@@ -13137,7 +13137,7 @@
     {
       "id": "agents.evals.update",
       "version": 1,
-      "description": "Partially update one test case. Only the fields you send are written; omitted fields are left untouched. `description` and `source_call_id` accept null to clear them. Sending `input_payload` replaces it wholesale, so read the case first if you mean to keep its other keys — to change only the caller character use agents.evals.character.set instead.",
+      "description": "Partially update one test case. Only the fields you send are written; omitted fields are left untouched. `description` and `source_call_id` accept null to clear them. Sending `input_payload` replaces it wholesale, so read the case first if you mean to keep its other keys — to change only the caller character use agents.evals.character.set instead. A case with scenario_id set is a library scenario attached to the agent and is refused (SCENARIO_LINKED).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -13299,6 +13299,12 @@
               "block_deploy_on_fail": {
                 "type": "boolean"
               },
+              "scenario_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "resource_uri": {
                 "type": "string"
               },
@@ -13422,7 +13428,7 @@
     {
       "id": "agents.evals.character.set",
       "version": 1,
-      "description": "Set or clear JUST the simulated-caller character on one test case. Merged into the existing input_payload without touching its other keys — this is the safe way to change a persona. Pass null to clear it back to a clean caller.",
+      "description": "Set or clear JUST the simulated-caller character on one test case. Merged into the existing input_payload without touching its other keys — this is the safe way to change a persona. Pass null to clear it back to a clean caller. A case with scenario_id set is refused (SCENARIO_LINKED): set its persona with scenarios.attach and persona_id.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -13585,6 +13591,12 @@
               "block_deploy_on_fail": {
                 "type": "boolean"
               },
+              "scenario_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "resource_uri": {
                 "type": "string"
               },
@@ -13708,7 +13720,7 @@
     {
       "id": "agents.evals.delete",
       "version": 1,
-      "description": "Delete one test case. Historical runs survive — the run rows reference the case through a nullable column, so the track record is not destroyed with the case.",
+      "description": "Delete one test case. Historical runs survive — the run rows reference the case through a nullable column, so the track record is not destroyed with the case. A case with scenario_id set is refused (SCENARIO_LINKED): remove it with scenarios.detach.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -14131,6 +14143,12 @@
                     },
                     "block_deploy_on_fail": {
                       "type": "boolean"
+                    },
+                    "scenario_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "resource_uri": {
                       "type": "string"
@@ -15413,6 +15431,12 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "test_case_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -15584,7 +15608,7 @@
     {
       "id": "scenarios.create",
       "version": 1,
-      "description": "Author a scenario into the organization library and optionally attach it to agents. Deduped by content: an identical scenario already in the org (for example one the reliability gate derived) is reused and only the attachments are added, so re-running this never creates a twin. Scenario content is FROZEN at creation — there is no update action by design; evolve a scenario by creating a new one and calling scenarios.archive on the old one with superseded_by.",
+      "description": "Author a scenario into the organization library and optionally attach it to agents; each attachment adds the scenario to that agent as a test case. Deduped by content: an identical scenario already in the org (for example one the reliability gate derived) is reused and only the attachments are added, so re-running this never creates a twin. Scenario content is FROZEN at creation — there is no update action by design; evolve a scenario by creating a new one and calling scenarios.archive on the old one with superseded_by.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -15732,6 +15756,12 @@
                         {
                           "type": "null"
                         }
+                      ]
+                    },
+                    "test_case_id": {
+                      "type": [
+                        "string",
+                        "null"
                       ]
                     }
                   },
@@ -15897,7 +15927,7 @@
     {
       "id": "scenarios.attach",
       "version": 1,
-      "description": "Attach a library scenario to an agent so the reliability gate drives it there. Supply `persona_id` to pin the caller character this agent runs the scenario with (persona x scenario compose); pass null to clear it; omit it to leave an existing pin unchanged.",
+      "description": "Attach a library scenario to an agent. The scenario becomes one of the agent's test cases (agents.evals.list shows it with scenario_id set); run it with agents.evals.run. Supply `persona_id` to pin the caller character this agent runs the scenario with (persona x scenario compose); pass null to clear it; omit it to leave an existing pin unchanged.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -16090,7 +16120,7 @@
     {
       "id": "scenarios.detach",
       "version": 1,
-      "description": "Detach a library scenario from one agent. The scenario itself and its history survive — only the agent link is removed.",
+      "description": "Detach a library scenario from one agent, which also removes its test case from that agent. The scenario itself and its history survive — only the agent link is removed.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -16214,7 +16244,7 @@
     {
       "id": "scenarios.archive",
       "version": 1,
-      "description": "Archive a scenario — the only lifecycle transition there is. An archived scenario stops being driven by the gate but keeps its run history. Pass `superseded_by` with the id of the scenario that replaces it to record the lineage; the replacement must already exist in this organization and cannot be the scenario itself.",
+      "description": "Archive a scenario — the only lifecycle transition there is. An archived scenario is removed from every agent's test cases and is no longer run, but keeps its run history. Pass `superseded_by` with the id of the scenario that replaces it to record the lineage; the replacement must already exist in this organization and cannot be the scenario itself.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -16344,7 +16374,7 @@
     {
       "id": "scenarios.runs.list",
       "version": 1,
-      "description": "List up to 50 recent reliability runs that exercised this scenario, each with the per-scenario verdict it produced — the scenario track record across agent versions. Only runs written after the gate began stamping scenarioId carry the link, so older runs will not appear.",
+      "description": "List up to 50 recent runs that exercised this scenario, each with the per-scenario verdict it produced — the scenario track record across agents and agent versions. Includes runs of its test case on each attached agent. Reliability runs written before the gate began stamping scenarioId will not appear.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
