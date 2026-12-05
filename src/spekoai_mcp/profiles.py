@@ -55,6 +55,7 @@ REPLIT_PROFILE = "replit"
 MUSE_PROFILE = "muse"
 GEMINI_PROFILE = "gemini"
 VERCEL_PROFILE = "vercel"
+DICTATOR_PROFILE = "dictator"
 CUSTOMER_PROFILE = "customer"
 
 # Every value SPEKOAI_MCP_DEFAULT_PROFILE will honour. Unknown non-empty values
@@ -68,6 +69,7 @@ KNOWN_PROFILES: frozenset[str] = frozenset(
         MUSE_PROFILE,
         GEMINI_PROFILE,
         VERCEL_PROFILE,
+        DICTATOR_PROFILE,
         CUSTOMER_PROFILE,
     }
 )
@@ -82,6 +84,7 @@ _REPLIT_MANIFEST_TOOL_NAMES = manifest_tool_names(REPLIT_PROFILE)
 _MUSE_MANIFEST_TOOL_NAMES = manifest_tool_names(MUSE_PROFILE)
 _GEMINI_MANIFEST_TOOL_NAMES = manifest_tool_names(GEMINI_PROFILE)
 _VERCEL_MANIFEST_TOOL_NAMES = manifest_tool_names(VERCEL_PROFILE)
+_DICTATOR_MANIFEST_TOOL_NAMES = manifest_tool_names(DICTATOR_PROFILE)
 # Actions the server refuses to an API-key principal (credentials, billing,
 # agent access). Advertising them to an API-key session only produced 403
 # ACTION_PRINCIPAL_FORBIDDEN on every call.
@@ -511,12 +514,119 @@ VERCEL_PROFILE_TOOL_NAMES: list[str] = GEMINI_PROFILE_TOOL_NAMES
 
 _VERCEL_PROFILE_TOOL_SET = frozenset(VERCEL_PROFILE_TOOL_NAMES) | _VERCEL_MANIFEST_TOOL_NAMES
 
+# The Dictator preset, served as `https://dictator.speko.ai/mcp`. Dictator is
+# Telegram's assistant for the Mac (bundle `org.telegram.agent-harness`). It
+# adds an online MCP server by its URL, signs the user in through the browser,
+# and asks before each tool runs until the user allows that tool. It already
+# has dictation, on-device speech-to-text and a basic offline voice, and it
+# sends files and voice messages into Telegram chats. It has no phone line.
+#
+# So the surface is shaped by what a Telegram user asks their assistant to do
+# that it cannot do alone, in this order:
+#
+#   - call someone for them: quote the price, place one call per request,
+#     bring the user in when the other side asks for the account holder, and
+#     read back the transcript and recording when it ends. Calls abroad need a
+#     top-up, so the one-tap top-up link is served (this profile is in
+#     payment.LINK_PROFILES). Auto top-up is served whole: the page that
+#     saves a card, then read, resume, change or turn off. The paused notice
+#     names the last three, and turning it on without a saved card cannot
+#     charge, so the card page comes with them.
+#   - call from a number that is theirs, so the person called sees a number
+#     that can call back: verify the user's own mobile number as caller ID, or
+#     buy a number, and release it to stop its monthly charge.
+#   - answer their business line: the receptionist setup, its facts and
+#     settings, a rehearsal call against a simulated caller before go live
+#     (agents.test_call, where no phone rings), the forwarding check, go live,
+#     pause, resume and cancel, and deleting the agent cancel leaves behind.
+#   - say something in a voice Dictator does not have: narrate text to an
+#     audio file it can send as a voice message, and transcribe an audio link.
+#
+# Telegram publishes no review rule for MCP servers, but this is a third-party
+# assistant that calls real people for a consumer, so the profile is in
+# DIRECTORY_PROFILES: every outbound call opens with the AI disclosure line,
+# injected server side. For the same reason nothing here builds, edits or
+# deploys a free-form voice agent, writes a knowledge base, sends an SMS
+# (no disclosure path), or touches API keys, the gateway, evals, monitors or
+# migrations. The receptionist tools configure one agent from the owner's own
+# facts and answer only the owner's line.
+#
+# Reads first, writes last, in the order clients see them.
+DICTATOR_PROFILE_TOOL_NAMES: list[str] = [
+    # Voices for a voice message or a call.
+    "voices.list",
+    "voices.search",
+    "models.list",
+    # Who calls, from which number, and at what price.
+    "agents.list",
+    "agents.get",
+    "phone_numbers.list",
+    "phone_numbers.get",
+    "phone_numbers.kyb.get",
+    "phone_numbers.verified_caller_ids.list",
+    "phone_numbers.available.search",
+    "sessions.phone.quote",
+    "credits.balance.get",
+    "billing.auto_topup.get",
+    # Reading back what was said.
+    "sessions.list",
+    "sessions.get",
+    "sessions.transcript.get",
+    "sessions.recording.get",
+    "calls.get",
+    "calls.recording.get",
+    "agents.test_call.get",
+    "agents.calls.list",
+    "audio.synthesis.get",
+    "support.ticket.list",
+    "support.ticket.get",
+    # One-shot audio.
+    "audio.transcribe",
+    "audio.synthesize",
+    # Writes last.
+    "sessions.phone.create",
+    "sessions.end",
+    "billing.top_up_link.create",
+    "billing.checkout.create",
+    "billing.auto_topup.setup",
+    "billing.auto_topup.resume",
+    "billing.auto_topup.update",
+    "phone_numbers.verified_caller_ids.start",
+    "phone_numbers.verified_caller_ids.confirm",
+    "phone_numbers.verified_caller_ids.release",
+    "phone_numbers.create",
+    "phone_numbers.update",
+    "phone_numbers.delete",
+    "receptionist.setup",
+    "receptionist.update_facts",
+    "receptionist.settings.update",
+    "agents.test_call",
+    "receptionist.verify_forwarding",
+    "receptionist.go_live",
+    "receptionist.pause",
+    "receptionist.resume",
+    "receptionist.cancel",
+    "agents.delete",
+    "support.ticket.create",
+    "support.ticket.reply",
+    "support.ticket.rate",
+]
+
+_DICTATOR_PROFILE_TOOL_SET = frozenset(DICTATOR_PROFILE_TOOL_NAMES) | _DICTATOR_MANIFEST_TOOL_NAMES
+
 # Profiles published in a third-party assistant directory. Every outbound call
 # created through one of these MUST disclose that the caller is an AI (see
 # `apply_directory_disclosure` in action_tools) — direct MCP clients on the
 # default path are not rewritten.
 DIRECTORY_PROFILES: frozenset[str] = frozenset(
-    {CONNECTOR_PROFILE, CHATGPT_PROFILE, MUSE_PROFILE, GEMINI_PROFILE, VERCEL_PROFILE}
+    {
+        CONNECTOR_PROFILE,
+        CHATGPT_PROFILE,
+        MUSE_PROFILE,
+        GEMINI_PROFILE,
+        VERCEL_PROFILE,
+        DICTATOR_PROFILE,
+    }
 )
 
 # The curated builder preset, in the order clients see it. Reads first,
@@ -857,6 +967,9 @@ class ToolProfileMiddleware(Middleware):
         elif profile == VERCEL_PROFILE:
             if name not in _VERCEL_PROFILE_TOOL_SET:
                 raise NotFoundError(f"Unknown tool: {name!r}")
+        elif profile == DICTATOR_PROFILE:
+            if name not in _DICTATOR_PROFILE_TOOL_SET:
+                raise NotFoundError(f"Unknown tool: {name!r}")
         elif name in BUILDER_ONLY_TOOL_NAMES or (
             name in _MANIFEST_TOOL_NAMES and name not in _DEFAULT_MANIFEST_TOOL_NAMES
         ):
@@ -934,6 +1047,16 @@ def _for_profile(tools: Sequence[Tool], profile: str | None) -> Sequence[Tool]:
             )
         )
         return filtered
+    if profile == DICTATOR_PROFILE:
+        filtered = [tool for tool in tools if tool.name in _DICTATOR_PROFILE_TOOL_SET]
+        filtered.sort(
+            key=lambda tool: (
+                (0, DICTATOR_PROFILE_TOOL_NAMES.index(tool.name))
+                if tool.name in DICTATOR_PROFILE_TOOL_NAMES
+                else (1, tool.name)
+            )
+        )
+        return filtered
     if profile == REPLIT_PROFILE:
         filtered = [tool for tool in tools if tool.name in _REPLIT_PROFILE_TOOL_SET]
         # Build-time tools first; the order is the whole point of this
@@ -982,6 +1105,8 @@ def profile_serves_tool(name: str, profile: str | None) -> bool:
         return name in _GEMINI_PROFILE_TOOL_SET
     if profile == VERCEL_PROFILE:
         return name in _VERCEL_PROFILE_TOOL_SET
+    if profile == DICTATOR_PROFILE:
+        return name in _DICTATOR_PROFILE_TOOL_SET
     if profile == REPLIT_PROFILE:
         return name in _REPLIT_PROFILE_TOOL_SET
     visible = name not in BUILDER_ONLY_TOOL_NAMES and (

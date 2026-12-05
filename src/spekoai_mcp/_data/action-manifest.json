@@ -309,6 +309,7 @@
                         "chatgpt",
                         "replit",
                         "muse",
+                        "dictator",
                         "admin"
                       ]
                     }
@@ -2250,7 +2251,8 @@
         "default",
         "customer",
         "connector",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -7798,7 +7800,8 @@
         "connector",
         "chatgpt",
         "replit",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -8921,7 +8924,8 @@
         "connector",
         "chatgpt",
         "replit",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -10498,7 +10502,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -10852,7 +10857,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -16632,7 +16638,8 @@
       "execution": "handoff",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": [
@@ -16754,7 +16761,8 @@
       "execution": "handoff",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": [
@@ -17186,7 +17194,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -17324,7 +17333,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -17432,7 +17442,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -18732,7 +18743,8 @@
         "connector",
         "chatgpt",
         "replit",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -19129,7 +19141,8 @@
         "default",
         "customer",
         "connector",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -19296,7 +19309,8 @@
         "connector",
         "chatgpt",
         "replit",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -19861,7 +19875,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -20052,7 +20067,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -20308,7 +20324,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -20557,7 +20574,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -20992,7 +21010,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -21158,7 +21177,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -22745,7 +22765,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -22959,7 +22980,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -23161,7 +23183,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -23280,7 +23303,8 @@
       "execution": "sync",
       "profiles": [
         "customer",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -24369,7 +24393,8 @@
         "connector",
         "chatgpt",
         "replit",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -24507,7 +24532,8 @@
         "connector",
         "chatgpt",
         "replit",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -24732,7 +24758,8 @@
         "default",
         "customer",
         "connector",
-        "muse"
+        "muse",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -24912,7 +24939,8 @@
         "chatgpt",
         "connector",
         "replit",
-        "default"
+        "default",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -25131,7 +25159,8 @@
         "chatgpt",
         "connector",
         "replit",
-        "default"
+        "default",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -25464,7 +25493,8 @@
         "chatgpt",
         "connector",
         "replit",
-        "default"
+        "default",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -25600,7 +25630,8 @@
         "chatgpt",
         "connector",
         "replit",
-        "default"
+        "default",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
@@ -25741,7 +25772,8 @@
         "chatgpt",
         "connector",
         "replit",
-        "default"
+        "default",
+        "dictator"
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []

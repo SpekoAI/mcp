@@ -105,6 +105,25 @@ and phone numbers, which is the next ask after a working in-app assistant.
 Gateway operations, evals, monitors, scenarios, billing, API keys, migrations
 and every destructive delete stay out.
 
+### Dictator profile
+
+Telegram's Dictator assistant for the Mac uses its own host:
+
+```text
+https://dictator.speko.ai/mcp
+```
+
+Add it in Dictator as an online MCP server by URL; Dictator opens the Speko
+sign-in page in the browser and asks before each tool runs until you allow it.
+The host serves 52 tools for what Dictator cannot do alone: calls placed for
+the user (price quote, the call, hang-up, handoff to the user, transcript and
+recording), calling from a number that is theirs (verified caller ID, or a
+bought number and its release), an AI receptionist for a business line with a
+rehearsal call before it goes live, narration and transcription, the top-up
+link and auto top-up, and support tickets. Every outbound call opens with the AI disclosure
+line. Free-form agent building, knowledge-base writes, SMS sends, API keys,
+gateway operations, evals, monitors and migrations stay out.
+
 ### Assistant directory hosts
 
 Assistant directories are published on their own hosts, each shaped by that

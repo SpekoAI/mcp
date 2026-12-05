@@ -41,7 +41,7 @@ PAYMENT_CODES = frozenset(
 
 # Surfaces whose model may hand the user a payment link. Not chatgpt: OpenAI
 # bans checkout initiation in a plugin, links included.
-LINK_PROFILES = frozenset({"connector", "customer", "muse"})
+LINK_PROFILES = frozenset({"connector", "customer", "muse", "dictator"})
 CHATGPT_PROFILE = "chatgpt"
 
 # Surfaces where a refusal names no price, amount, top-up or way to pay. OpenAI's

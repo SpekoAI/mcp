@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A `dictator` profile for Telegram's Dictator assistant, served at `https://dictator.speko.ai/mcp`. It leads with calls placed for the user, then calling from the user's own number (verified caller ID or a bought number), the AI receptionist with a rehearsal call, narration and transcription, the top-up link, auto top-up (card page, read, resume, change) and support tickets: 52 tools. It is a directory profile, so every outbound call opens with the AI disclosure line, and a payment refusal carries the one-tap top-up link. `dictator.speko.ai` is in the default directory host list.
+
 ## 0.2.66
 
 - `sessions.phone.create`: the description gives the shape of a call to a person: firstMessage carries the AI disclosure and the first question, clear answers are final, and accuracy checks stay unspoken. The body description lists `timezone` (IANA). Existing sentences were condensed so every profile stays under the 2,048-byte field cap (#4081).
