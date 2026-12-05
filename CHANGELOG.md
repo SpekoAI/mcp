@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.67
 
 - A `dictator` profile for Telegram's Dictator assistant, served at `https://dictator.speko.ai/mcp`. It leads with calls placed for the user, then calling from the user's own number (verified caller ID or a bought number), the AI receptionist with a rehearsal call, narration and transcription, the top-up link, auto top-up (card page, read, resume, change) and support tickets: 52 tools. It is a directory profile, so every outbound call opens with the AI disclosure line, and a payment refusal carries the one-tap top-up link. `dictator.speko.ai` is in the default directory host list.
+- Agent evals: an attached library scenario runs as an agent test case. `scenarios.create` and `scenarios.attach` say that each attachment adds a test case, test cases and scenario attachments carry `scenario_id` and `test_case_id`, and `agents.evals.update`, `agents.evals.character.set` and `agents.evals.delete` describe the `SCENARIO_LINKED` refusal for a case that a scenario owns.
 
 ## 0.2.66
 
