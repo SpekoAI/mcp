@@ -2,8 +2,8 @@
 
 Prod in the week to 2026-11-20: 67 MCP 504s at exactly 300 s (the linked
 synthesis read timeout equalled Cloud Run's request timeout, so Cloud Run cut
-the request first) and 114 errors whose message ended "Unable to reach SpekoAI
-API at ...: " with nothing after it, because httpx timeouts stringify to "".
+the request first) and 114 errors whose message ended "Unable to reach ... API
+at ...: " with nothing after it, because httpx timeouts stringify to "".
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ async def test_a_second_connect_timeout_names_the_exception(transport: SimpleNam
     with pytest.raises(ToolError) as error:
         await create_server().call_tool("agents.list", {})
     assert transport.attempts == 2
-    assert "Unable to reach SpekoAI API at" in str(error.value)
+    assert "Unable to reach Speko API at" in str(error.value)
     assert "ConnectTimeout" in str(error.value)
 
 

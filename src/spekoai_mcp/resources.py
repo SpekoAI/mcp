@@ -1,4 +1,4 @@
-"""MCP resources that expose the bundled SpekoAI docs.
+"""MCP resources that expose the bundled Speko docs.
 
 Two resources are registered:
 
@@ -21,12 +21,12 @@ def register_resources(mcp: FastMCP) -> None:
     @mcp.resource(
         "spekoai://docs/index",
         name="docs_index",
-        title="SpekoAI documentation index",
+        title="Speko documentation index",
         description=(
-            "Index of every bundled SpekoAI doc: hosted llms.txt exports, "
+            "Index of every bundled Speko doc: hosted llms.txt exports, "
             "SDKs, adapters, platform overview, quickstart, and migration "
             "guides. Read this first to find the right resource for any "
-            "SpekoAI question."
+            "Speko question."
         ),
         mime_type="text/markdown",
     )
@@ -37,7 +37,7 @@ def register_resources(mcp: FastMCP) -> None:
         "spekoai://docs/{slug}",
         name="docs",
         description=(
-            "SpekoAI documentation by slug. Call spekoai://docs/index for the list of valid slugs."
+            "Speko documentation by slug. Call spekoai://docs/index for the list of valid slugs."
         ),
         mime_type="text/markdown",
     )

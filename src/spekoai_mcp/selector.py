@@ -11,7 +11,7 @@ Why two implementations? The TS selector serves the production
 ``/v1/sessions`` hot path — it has access to live benchmark deltas and
 operator-tunable weights. The MCP server has neither. It needs a
 deterministic, dependency-free read-path that can answer "what would
-SpekoAI route to today?" using only the data shipped in the wheel.
+Speko route to today?" using only the data shipped in the wheel.
 
 Mode resolution mirrors the TS selector exactly:
 
@@ -79,7 +79,7 @@ _LLM_PRESETS: dict[OptimizeFor, dict[str, float]] = {
 }
 
 
-# Provider families the SpekoAI runtime can actually dispatch to today.
+# Provider families the Speko runtime can actually dispatch to today.
 # The ``supported`` flag on a candidate flips on when its family ID
 # (derived from the fixture row's ``id`` prefix split on first ``-``)
 # is in the relevant set. Rows with families outside this set still
@@ -144,7 +144,7 @@ class RankedCandidate(BaseModel):
     status: str = Field(description="Fixture status: 'production' | 'provisional' | 'warned'.")
     supported: bool = Field(
         description=(
-            "True when the SpekoAI runtime can dispatch to this "
+            "True when the Speko runtime can dispatch to this "
             "provider family today (canonical_id in SUPPORTED[type])."
         ),
     )

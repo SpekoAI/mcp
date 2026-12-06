@@ -205,7 +205,7 @@ def _bearer_token() -> str:
     access_token = get_access_token()
     if access_token is None:
         raise SpekoAuthError(
-            "This tool requires the authenticated SpekoAI MCP endpoint. "
+            "This tool requires the authenticated Speko MCP endpoint. "
             "Connect /mcp with OAuth or Authorization: Bearer <Speko API key>."
         )
     try:
@@ -609,7 +609,7 @@ async def _call_speko_api(
                 json=body,
             )
     except httpx.HTTPError as exc:
-        raise _transport_error(f"SpekoAI API at {api_base}", exc) from exc
+        raise _transport_error(f"Speko API at {api_base}", exc) from exc
     if resp.status_code >= 400:
         _raise_api_error(resp)
     if not resp.content:
@@ -652,7 +652,7 @@ async def call_action(
             mark_receiver("platform")
             response = await _send(client, "POST", url, headers=headers, json=body)
     except httpx.HTTPError as exc:
-        raise _transport_error(f"SpekoAI API at {api_base}", exc) from exc
+        raise _transport_error(f"Speko API at {api_base}", exc) from exc
     if response.status_code >= 400:
         _raise_api_error(response)
     payload = response.json()
@@ -684,7 +684,7 @@ async def call_speko_api_any(
                 json=body,
             )
     except httpx.HTTPError as exc:
-        raise _transport_error(f"SpekoAI API at {api_base}", exc) from exc
+        raise _transport_error(f"Speko API at {api_base}", exc) from exc
     if resp.status_code >= 400:
         _raise_api_error(resp)
     if not resp.content:
@@ -720,7 +720,7 @@ async def _call_speko_api_raw(
                 json=body,
             )
     except httpx.HTTPError as exc:
-        raise _transport_error(f"SpekoAI API at {api_base}", exc) from exc
+        raise _transport_error(f"Speko API at {api_base}", exc) from exc
     if resp.status_code >= 400:
         _raise_api_error(resp)
     return SpekoRawResponse(
@@ -769,7 +769,7 @@ async def post_speko_api_bytes(
             mark_receiver("platform")
             resp = await _send(client, "POST", url, headers=headers, content=payload)
     except httpx.HTTPError as exc:
-        raise _transport_error(f"SpekoAI API at {api_base}", exc) from exc
+        raise _transport_error(f"Speko API at {api_base}", exc) from exc
     if resp.status_code >= 400:
         _raise_api_error(resp)
     return SpekoRawResponse(

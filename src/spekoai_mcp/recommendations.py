@@ -38,7 +38,7 @@ class PackageRecommendation(BaseModel):
 
 
 class StackRecommendation(BaseModel):
-    """SpekoAI stack + real provider picks for one routing intent."""
+    """Speko stack + real provider picks for one routing intent."""
 
     optimize_for: OptimizeFor = Field(
         description=(
@@ -154,7 +154,7 @@ def recommend(
     language: str = "en",
     region: str = "global",
 ) -> StackRecommendation:
-    """Return the SpekoAI stack + real provider picks for one intent.
+    """Return the Speko stack + real provider picks for one intent.
 
     Parameters
 

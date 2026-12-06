@@ -6,11 +6,13 @@ list every slug, and unknown slugs must raise `ResourceError`.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from fastmcp.exceptions import ResourceError
 
 from spekoai_mcp.docs import all_slugs, format_index, load_manifest, read_doc
-from spekoai_mcp.server import create_server
+from spekoai_mcp.server import create_public_server, create_server
 
 
 def test_every_slug_resolves() -> None:
@@ -90,7 +92,7 @@ async def test_reading_index_returns_markdown() -> None:
     mcp = create_server()
     result = await mcp.read_resource("spekoai://docs/index")
     content = result.contents[0]
-    assert content.content.startswith("# SpekoAI documentation index")
+    assert content.content.startswith("# Speko documentation index")
 
 
 async def test_reading_each_slug_returns_body() -> None:
@@ -106,3 +108,44 @@ async def test_unknown_slug_raises_resource_error() -> None:
     mcp = create_server()
     with pytest.raises(ResourceError, match="unknown doc slug"):
         await mcp.read_resource("spekoai://docs/definitely-not-a-real-slug")
+
+
+# Every argument combination a prompt accepts, so each scaffold variant renders.
+_PROMPT_ARGUMENTS = {
+    "scaffold_project": [
+        {"scenario": "voice_conversation"},
+        {"scenario": "livekit_agent"},
+        *(
+            {"scenario": scenario, "language": language}
+            for scenario in ("batch_transcribe", "quickstart")
+            for language in ("typescript", "python")
+        ),
+    ],
+    "migrate_voice_agent": [
+        {"from_platform": platform, "config_path": "agent.json"}
+        for platform in ("livekit", "pipecat", "retell", "vapi")
+    ],
+}
+
+# The old display name, but not the GitHub org in a repo path ("SpekoAI/platform").
+_OLD_NAME = re.compile(r"(?<![/@])SpekoAI(?![/])|Speko AI")
+
+
+@pytest.mark.parametrize("factory", [create_server, create_public_server])
+async def test_prompt_and_resource_titles_name_the_product_speko(factory) -> None:
+    """Brand consistency: clients show these strings, and the product is "Speko"."""
+    mcp = factory()
+    shown: list[str] = []
+    for prompt in await mcp.list_prompts():
+        shown += [prompt.title or "", prompt.description or ""]
+        for arguments in _PROMPT_ARGUMENTS[prompt.name]:
+            rendered = await mcp.render_prompt(prompt.name, arguments)
+            shown += [message.content.text for message in rendered.messages]
+    for resource in await mcp.list_resources():
+        shown += [resource.title or "", resource.description or ""]
+    for template in await mcp.list_resource_templates():
+        shown += [template.title or "", template.description or ""]
+
+    assert shown
+    for text in shown:
+        assert not _OLD_NAME.search(text), text[:200]

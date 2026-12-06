@@ -1,6 +1,6 @@
-# spekoai-mcp
+# Speko MCP server
 
-FastMCP v4 server for [SpekoAI](https://speko.com). The hosted endpoint is:
+FastMCP v4 server for [Speko](https://speko.com). The hosted endpoint is:
 
 ```text
 https://mcp.speko.ai/mcp

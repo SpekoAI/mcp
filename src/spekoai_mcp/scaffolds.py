@@ -1,4 +1,4 @@
-"""Use-case-aware Next.js App Router scaffold for SpekoAI voice apps.
+"""Use-case-aware Next.js App Router scaffold for Speko voice apps.
 
 `scaffold_voice_app(use_case, languages?, system_prompt?)` returns a
 `ScaffoldManifest` — a strict list of files the agent should create,

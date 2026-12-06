@@ -1,4 +1,4 @@
-"""Runtime loader for the bundled SpekoAI docs.
+"""Runtime loader for the bundled Speko docs.
 
 The `_docs/` directory is populated at build time by
 `scripts/sync_docs.py` — at runtime we only read from the wheel via
@@ -99,7 +99,7 @@ def format_index() -> str:
         ("## Roadmaps (deferred work)", "roadmap"),
     ]
     lines: list[str] = [
-        "# SpekoAI documentation index",
+        "# Speko documentation index",
         "",
         (
             "Every URI below resolves via "

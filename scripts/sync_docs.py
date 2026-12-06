@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copy public docs into this wheel's `_docs/` at build time.
 
-The MCP server exposes SpekoAI's public READMEs, hosted llms.txt exports,
+The MCP server exposes Speko's public READMEs, hosted llms.txt exports,
 and a handful of migration / quickstart files as MCP resources. At runtime
 the server reads them via `importlib.resources` — meaning they must live
 inside the package directory when the wheel is built. The source of truth

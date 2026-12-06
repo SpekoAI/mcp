@@ -378,7 +378,7 @@ def test_public_mcp_lists_and_reads_docs_without_authentication() -> None:
     listed = resources.json()["result"]["resources"]
     assert [entry["uri"] for entry in listed] == ["spekoai://docs/index", CONNECT_URI]
     assert listed[0]["name"] == "docs_index"
-    assert listed[0]["title"] == "SpekoAI documentation index"
+    assert listed[0]["title"] == "Speko documentation index"
     assert listed[0]["uri"] == "spekoai://docs/index"
     assert listed[0]["mimeType"] == "text/markdown"
     assert listed[0]["description"]
@@ -386,7 +386,7 @@ def test_public_mcp_lists_and_reads_docs_without_authentication() -> None:
     content = read.json()["result"]["contents"][0]
     assert content["uri"] == "spekoai://docs/index"
     assert content["mimeType"] == "text/markdown"
-    assert content["text"].startswith("# SpekoAI documentation index")
+    assert content["text"].startswith("# Speko documentation index")
 
     # The same no-auth request must not gain access to operational tools.
     with TestClient(create_app(auth=StubVerifier())) as client:

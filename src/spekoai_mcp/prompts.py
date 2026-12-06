@@ -44,7 +44,7 @@ def _voice_conversation_messages(runtime: Runtime) -> list[Message]:
     install = _install_cmd(runtime, ["@spekoai/client"])
     return [
         Message(
-            "Scaffold a browser voice-conversation app using SpekoAI.\n"
+            "Scaffold a browser voice-conversation app using Speko.\n"
             "Before writing code, READ these resources in full (don't "
             "paraphrase — read them verbatim; they contain the exact API "
             "shapes):\n"
@@ -238,7 +238,7 @@ def _batch_transcribe_messages(language: Language, runtime: Runtime) -> list[Mes
     if language == "python":
         return [
             Message(
-                "Scaffold a Python batch-transcription job using SpekoAI.\n"
+                "Scaffold a Python batch-transcription job using Speko.\n"
                 "Read first: `spekoai://docs/llms-full` for the current API "
                 "surface, then `spekoai://docs/sdk-python-readme` for a "
                 "package walkthrough."
@@ -285,7 +285,7 @@ def _batch_transcribe_messages(language: Language, runtime: Runtime) -> list[Mes
     install = _install_cmd(runtime, ["@spekoai/sdk"])
     return [
         Message(
-            "Scaffold a Node batch-transcription job using SpekoAI.\n"
+            "Scaffold a Node batch-transcription job using Speko.\n"
             "Read first: `spekoai://docs/llms-full` and "
             "`spekoai://docs/sdk-readme`."
         ),
@@ -340,7 +340,7 @@ def _livekit_agent_messages(runtime: Runtime) -> list[Message]:
     return [
         Message(
             "Scaffold a LiveKit Agents worker that routes STT/LLM/TTS "
-            "through SpekoAI.\n"
+            "through Speko.\n"
             "Read first: `spekoai://docs/llms-full` and "
             "`spekoai://docs/adapter-livekit-readme`. Pay attention to the "
             "v1 limitations section (buffered, not streaming; MP3 TTS is "
@@ -405,7 +405,7 @@ def _quickstart_messages(language: Language, runtime: Runtime) -> list[Message]:
     if language == "python":
         return [
             Message(
-                "Scaffold the Python SpekoAI quickstart — hit "
+                "Scaffold the Python Speko quickstart — hit "
                 "transcribe, complete, synthesize once each.\n"
                 "Read first: `spekoai://docs/llms-full` and "
                 "`spekoai://docs/sdk-python-readme`."
@@ -440,7 +440,7 @@ def _quickstart_messages(language: Language, runtime: Runtime) -> list[Message]:
     install = _install_cmd(runtime, ["@spekoai/sdk"])
     return [
         Message(
-            "Scaffold the Node SpekoAI quickstart — hit transcribe, "
+            "Scaffold the Node Speko quickstart — hit transcribe, "
             "complete, synthesize once each.\n"
             "Read first: `spekoai://docs/llms-full`, "
             "`spekoai://docs/sdk-readme`, and "
@@ -482,9 +482,9 @@ def register_prompts(mcp: FastMCP) -> None:
     # forward-ref resolution issue without disabling future-annotations.
     @mcp.prompt(
         name="scaffold_project",
-        title="Scaffold a SpekoAI project",
+        title="Scaffold a Speko project",
         description=(
-            "Step-by-step scaffold for a SpekoAI project. "
+            "Step-by-step scaffold for a Speko project. "
             "Scenarios: voice_conversation (browser + backend, TS), "
             "batch_transcribe (TS or Python), livekit_agent (TS), "
             "quickstart (TS or Python). voice_conversation and "

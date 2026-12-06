@@ -5,11 +5,11 @@ build-backend = "uv_build"
 [project]
 name = "spekoai-mcp"
 version = "0.2.67"
-description = "Model Context Protocol server for SpekoAI — voice-AI tools for Claude Code, OpenCode, Cursor, and other AI coding tools"
+description = "Model Context Protocol server for Speko — voice-AI tools for Claude Code, OpenCode, Cursor, and other AI coding tools"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-authors = [{ name = "SpekoAI" }]
+authors = [{ name = "Speko" }]
 keywords = ["spekoai", "voice-ai", "mcp", "model-context-protocol"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -29,7 +29,7 @@ dependencies = [
   "pyjwt>=2.10,<3",
   "pydantic>=2.0.0,<3",
 ]
-# Note: the SpekoAI Python SDK (`spekoai`) is intentionally NOT a
+# Note: the Speko Python SDK (`spekoai`) is intentionally NOT a
 # runtime dep today. Private hosted action tools call the Speko HTTP API
 # directly. API keys are forwarded unchanged; OAuth principals receive a
 # short-lived, API-audience delegation token so MCP access tokens are never
