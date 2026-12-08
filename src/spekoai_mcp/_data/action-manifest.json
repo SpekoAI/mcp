@@ -2001,6 +2001,12 @@
                       "enabled": false
                     },
                     "$ref": "#/$defs/__schema0"
+                  },
+                  "monthlyPlans": {
+                    "default": {
+                      "enabled": false
+                    },
+                    "$ref": "#/$defs/__schema0"
                   }
                 },
                 "required": [
@@ -2016,7 +2022,8 @@
                   "multiOrgCreation",
                   "agentsByok",
                   "sharedOutboundCallerId",
-                  "whatsappCalling"
+                  "whatsappCalling",
+                  "monthlyPlans"
                 ],
                 "additionalProperties": false
               }
@@ -2138,7 +2145,7 @@
     {
       "id": "credits.balance.get",
       "version": 1,
-      "description": "Get the current workspace prepaid credit balance in USD, as of updatedAt. Requires the speko:billing scope, unlike most reads on this surface.",
+      "description": "Get the current workspace prepaid credit balance in USD, as of updatedAt. expiringCredits lists the part that came from a monthly plan and when it expires (a past expiresAt: expired and about to be removed); top-ups never expire. Requires the speko:billing scope, unlike most reads on this surface.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2167,6 +2174,27 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "expiringCredits": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "amountUsd": {
+                      "type": "number"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "amountUsd",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
