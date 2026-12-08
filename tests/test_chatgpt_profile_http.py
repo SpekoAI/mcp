@@ -133,6 +133,8 @@ async def test_disclosure_resolves_from_the_chatgpt_deployment(
         assert captured, "sessions.phone.create never reached the relay"
         sent = captured[-1]["body"]
         assert sent["firstMessage"].startswith(DISCLOSURE_OPENER), sent["firstMessage"]
+        assert "recorded" not in sent["firstMessage"]
+        assert sent["recordingNotice"] is True
         assert DISCLOSURE_RULE in sent["systemPrompt"]
     finally:
         action_tools.call = original  # type: ignore[assignment]

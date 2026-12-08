@@ -4,7 +4,8 @@ from spekoai_mcp import action_tools
 from spekoai_mcp.action_tools import (
     DISCLOSURE_OPENER,
     DISCLOSURE_RULE,
-    LEGACY_DISCLOSURE_OPENER,
+    PREVIOUS_DISCLOSURE_RULE,
+    RECORDING_DISCLOSURE_OPENER,
     apply_ai_disclosure,
 )
 from spekoai_mcp.profiles import (
@@ -43,20 +44,42 @@ def test_blank_first_message_still_discloses() -> None:
     assert apply_ai_disclosure({"firstMessage": "   "})["firstMessage"] == DISCLOSURE_OPENER
 
 
-def test_opener_discloses_the_ai_and_the_recording() -> None:
-    assert DISCLOSURE_OPENER == (
-        "Before we start, I should say I am an AI assistant, and this call may be recorded."
-    )
+def test_opener_discloses_the_ai_and_claims_no_recording() -> None:
+    """Recording is the server's call (workspace setting, per-call record), so
+    the opener the MCP writes never says the call is recorded."""
+    assert DISCLOSURE_OPENER == "Before we start, I should say I am an AI assistant."
+    assert "record" not in DISCLOSURE_OPENER.lower()
 
 
-def test_an_agent_saved_with_the_earlier_opener_gets_the_recording_notice() -> None:
-    """Agents created before the recording clause open with the old sentence.
-    Re-saving one swaps in the current opener once and keeps the greeting."""
-    first = f"{LEGACY_DISCLOSURE_OPENER} Hi, this is Ava."
+def test_an_agent_saved_with_the_recording_opener_loses_the_recording_claim() -> None:
+    """Agents saved with the always-recorded opener keep the AI disclosure and
+    the greeting, without the recording clause; the server adds the notice
+    back only on a call that records."""
+    first = f"{RECORDING_DISCLOSURE_OPENER} Hi, this is Ava."
     body = apply_ai_disclosure({"firstMessage": first, "systemPrompt": "Be brief."})
     assert body["firstMessage"] == f"{DISCLOSURE_OPENER} Hi, this is Ava."
-    assert LEGACY_DISCLOSURE_OPENER not in body["firstMessage"]
+    assert "recorded" not in body["firstMessage"]
     assert apply_ai_disclosure(dict(body))["firstMessage"] == body["firstMessage"]
+
+
+def test_rule_discloses_once_and_not_to_menus() -> None:
+    rule = DISCLOSURE_RULE
+    assert "ONCE" in rule
+    assert "automated menu" in rule
+    assert "do not disclose to it" in rule
+    assert "After a transfer" in rule
+    assert "disclose once to that person" in rule
+    assert "Do not repeat it otherwise" in rule
+    assert "Never claim or imply that you are human" in rule
+    assert "Say so plainly at the start of the call, and confirm" not in rule
+
+
+def test_a_prompt_with_the_previous_rule_gets_the_new_one_once() -> None:
+    prompt = f"Be brief.\n\n{PREVIOUS_DISCLOSURE_RULE}"
+    body = apply_ai_disclosure({"systemPrompt": prompt, "firstMessage": DISCLOSURE_OPENER})
+    assert body["systemPrompt"] == f"Be brief.\n\n{DISCLOSURE_RULE}"
+    assert PREVIOUS_DISCLOSURE_RULE not in body["systemPrompt"]
+    assert apply_ai_disclosure(dict(body)) == body
 
 
 def test_connector_profile_hides_bulk_and_scheduled_tools() -> None:

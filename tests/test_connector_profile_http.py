@@ -274,6 +274,8 @@ async def test_disclosure_resolves_from_the_host_profile(
         assert captured, "sessions.phone.create never reached the relay"
         sent = captured[-1]["body"]
         assert sent["firstMessage"].startswith(DISCLOSURE_OPENER), sent["firstMessage"]
+        assert "recorded" not in sent["firstMessage"]
+        assert sent["recordingNotice"] is True
         assert DISCLOSURE_RULE in sent["systemPrompt"]
 
         captured.clear()
@@ -294,5 +296,6 @@ async def test_disclosure_resolves_from_the_host_profile(
         sent = captured[-1]["body"]
         assert sent["firstMessage"] == "Hi, this is Ava.", sent["firstMessage"]
         assert "systemPrompt" not in sent
+        assert "recordingNotice" not in sent
     finally:
         action_tools.call = original  # type: ignore[assignment]

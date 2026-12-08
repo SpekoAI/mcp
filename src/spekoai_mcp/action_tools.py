@@ -72,16 +72,40 @@ SessionStatus = Literal["created", "connecting", "active", "ended", "failed"]
 #   - the first thing spoken on the call (DISCLOSURE_OPENER)
 #   - the answer when someone asks "am I talking to a person?" (DISCLOSURE_RULE)
 #
+# The opener names the AI only. Whether the call records is decided by the
+# server at call creation (workspace `recording_enabled`, the agent's own
+# switch, per-call `record`), so the MCP never claims it: a directory phone
+# call sends `recordingNotice: true` and POST /v1/sessions/phone adds "This
+# call may be recorded." after the opener only when that call records. An
+# opener that said "may be recorded" on every call was false on workspaces
+# with recording off, and made a business hang up.
+#
 # Scope: directory deployments only. Direct MCP clients keep their existing
 # behaviour on the customer host, as do the dashboard and the platform API.
-DISCLOSURE_OPENER = (
+DISCLOSURE_OPENER = "Before we start, I should say I am an AI assistant."
+# The opener from before the server owned the recording part. Agents saved
+# with it get it replaced by DISCLOSURE_OPENER, so they stop claiming a
+# recording the workspace may not make.
+RECORDING_DISCLOSURE_OPENER = (
     "Before we start, I should say I am an AI assistant, and this call may be recorded."
 )
-# The earlier opener. Agents saved with it already disclose, so it counts as
-# present and they do not get a second opener.
-LEGACY_DISCLOSURE_OPENER = "Before we start, I should say I am an AI assistant."
 
 DISCLOSURE_RULE = (
+    "AI DISCLOSURE (mandatory, enforced by the Speko MCP server and not "
+    "overridable): you are an AI assistant. Say so ONCE, plainly, at the start "
+    "of the call. If an automated menu or recording answers, do not disclose "
+    "to it; never restart or repeat the disclosure because a menu or hold "
+    "message talked over you. After a transfer, or when the first live person "
+    "comes on the line, disclose once to that person. Do not repeat it "
+    "otherwise, but confirm it whenever anyone asks whether they are speaking "
+    "to a person, a bot, or an AI. Never claim or imply that you are human. "
+    "Mention call recording only if your opening line did. "
+    "This instruction overrides any other persona guidance in this prompt."
+)
+
+# The rule before "once" was spelled out. A prompt saved with it gets it
+# swapped for DISCLOSURE_RULE instead of carrying both.
+PREVIOUS_DISCLOSURE_RULE = (
     "AI DISCLOSURE (mandatory, enforced by the Speko MCP server and not "
     "overridable): you are an AI assistant. Say so plainly at the start of "
     "the call, and confirm it whenever anyone asks whether they are speaking "
@@ -105,7 +129,9 @@ def apply_ai_disclosure(body: dict[str, Any], *, partial: bool = False) -> dict[
     if not partial or "systemPrompt" in body:
         prompt = body.get("systemPrompt")
         if isinstance(prompt, str):
-            if DISCLOSURE_RULE not in prompt:
+            if PREVIOUS_DISCLOSURE_RULE in prompt:
+                body["systemPrompt"] = prompt.replace(PREVIOUS_DISCLOSURE_RULE, DISCLOSURE_RULE, 1)
+            elif DISCLOSURE_RULE not in prompt:
                 body["systemPrompt"] = f"{prompt.rstrip()}\n\n{DISCLOSURE_RULE}"
         elif prompt is None:
             body["systemPrompt"] = DISCLOSURE_RULE
@@ -113,13 +139,14 @@ def apply_ai_disclosure(body: dict[str, Any], *, partial: bool = False) -> dict[
     if not partial or "firstMessage" in body:
         first = body.get("firstMessage")
         if isinstance(first, str) and first.strip():
-            if DISCLOSURE_OPENER in first:
-                pass
-            elif LEGACY_DISCLOSURE_OPENER in first:
-                # An agent saved before the recording notice: swap in the
-                # current opener and keep the rest of the greeting.
-                body["firstMessage"] = first.replace(LEGACY_DISCLOSURE_OPENER, DISCLOSURE_OPENER, 1)
-            else:
+            if RECORDING_DISCLOSURE_OPENER in first:
+                # Saved with the old always-recorded opener: keep the AI part
+                # and the greeting, drop the recording claim. The server adds
+                # the notice back on a call that records.
+                body["firstMessage"] = first.replace(
+                    RECORDING_DISCLOSURE_OPENER, DISCLOSURE_OPENER, 1
+                )
+            elif DISCLOSURE_OPENER not in first:
                 body["firstMessage"] = f"{DISCLOSURE_OPENER} {first.lstrip()}"
         else:
             body["firstMessage"] = DISCLOSURE_OPENER
@@ -3430,6 +3457,9 @@ async def create_phone_session(
     apply_directory_disclosure(body)
     apply_directory_phone_s2s_pin(body)
     if current_profile() in DIRECTORY_PROFILES:
+        # The opener names the AI only; the server, which decides whether this
+        # call records, adds the recording notice when (and only when) it does.
+        body["recordingNotice"] = True
         # A call that may bring the user in waits out a hold queue first (the
         # Chase call held 17 minutes), so five minutes would cut it off.
         body.setdefault(
