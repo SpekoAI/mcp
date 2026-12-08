@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.68
+
+- Directory phone calls: the opening line says only that the caller is an AI assistant. When the call is actually recorded, the platform adds "This call may be recorded." after that line; when recording is off, nothing about recording is said. Agent prompts carrying the old disclosure rule get the new one: disclose once, never to an automated menu, once to the first live person after a transfer (#4209).
+- Emails, 2FA, MCP and package metadata use Speko as the display name (#4142).
+
 ## 0.2.67
 
 - A `dictator` profile for Telegram's Dictator assistant, served at `https://dictator.speko.ai/mcp`. It leads with calls placed for the user, then calling from the user's own number (verified caller ID or a bought number), the AI receptionist with a rehearsal call, narration and transcription, the top-up link, auto top-up (card page, read, resume, change) and support tickets: 52 tools. It is a directory profile, so every outbound call opens with the AI disclosure line, and a payment refusal carries the one-tap top-up link. `dictator.speko.ai` is in the default directory host list.
