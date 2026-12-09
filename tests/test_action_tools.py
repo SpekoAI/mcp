@@ -942,6 +942,38 @@ def test_plan_number_refusal_says_choose_a_plan_not_retry(
         assert "Do not retry" in next_step
 
 
+@pytest.mark.parametrize("profile", [None, "chatgpt"])
+def test_extra_number_refusal_sends_the_user_to_the_dashboard(
+    monkeypatch: pytest.MonkeyPatch, profile: str | None
+) -> None:
+    # Past the plan's numbers, an extra is charged to the card: only a person
+    # in the dashboard buys one, so a retry from here changes nothing.
+    if profile is None:
+        monkeypatch.delenv(DEFAULT_PROFILE_ENV_VAR, raising=False)
+    else:
+        monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, profile)
+    response = _error_response(
+        {
+            "error": "More are $1 setup and $2 a month on the plan's invoice.",
+            "code": "PHONE_NUMBER_EXTRA_REQUIRES_DASHBOARD",
+            "retryable": False,
+        },
+        status_code=403,
+    )
+    with pytest.raises(http_client.SpekoApiError) as error:
+        http_client._raise_api_error(response)
+
+    next_step = next_step_for_error(error.value, path="/v1/phone-numbers")
+    message = http_client.tool_error_message(error.value, next_step=next_step)
+
+    assert "Retry the Speko MCP request" not in next_step
+    if profile == "chatgpt":
+        assert "$" not in message
+    else:
+        assert "Phone numbers page" in next_step
+        assert "Do not retry" in next_step
+
+
 def test_platform_hint_reaches_the_model() -> None:
     # Platform attaches `hint` to every coded error from the curated registry,
     # and the parser used to read only `error`/`code` - so the one field written
