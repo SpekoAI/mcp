@@ -572,6 +572,30 @@ AVAILABLE_NUMBERS_MAX_LIMIT = 50
 _PHONE_NUMBER_PURCHASE_TOOLS = ("phone_numbers.available.search", "phone_numbers.create")
 
 
+# Where plans are sold, numbers come only with a plan (BILLING_POLICY.md §6.3):
+# a workspace with no plan, or with every included number in use, is refused
+# before anything is ordered. A retry or a top-up changes nothing.
+PHONE_NUMBER_PLAN_CODES = frozenset(
+    {"PHONE_NUMBER_PLAN_REQUIRED", "PHONE_NUMBER_PLAN_LIMIT_REACHED"}
+)
+
+
+def _phone_number_plan_next_step() -> str:
+    if payment.hides_pricing():
+        # Allowed wording on these surfaces: a feature the current plan lacks.
+        return (
+            "A phone number is not available on this workspace's current plan, so nothing "
+            "was ordered or charged and retrying fails the same way."
+        )
+    return (
+        "Phone numbers come only with a monthly plan on this workspace, and it has none "
+        "left to take. Do not retry and do not offer a top-up: tell the user to choose or "
+        "upgrade a plan in the dashboard (Settings → Billing), or to import a number from "
+        "their own carrier. Without a number, outbound calls go out from the shared Speko "
+        "number, except a Pipecat agent's; inbound calls need a number of the workspace's own."
+    )
+
+
 def _phone_provisioning_failed_next_step() -> str:
     step = (
         "Automatic phone-number setup failed for this workspace and will not be attempted "
@@ -2571,6 +2595,8 @@ def next_step_for_error(exc: Exception, *, path: str) -> str:
         return (
             "Fix the request body using the validation details, then retry the Speko MCP request."
         )
+    if isinstance(exc, http_client.SpekoApiError) and exc.code in PHONE_NUMBER_PLAN_CODES:
+        return _phone_number_plan_next_step()
     if isinstance(exc, http_client.SpekoApiError) and exc.status_code in {401, 403}:
         auth_next_step = PHONE_NUMBER_AUTH_NEXT_STEPS.get(getattr(exc, "code", None) or "")
         if auth_next_step is not None:
@@ -3670,7 +3696,12 @@ async def search_available_phone_numbers(
     $2/month; a number the carrier charges more for (``aboveStandardPrice:
     true``, e.g. a vanity toll-free number) costs the carrier's price and can
     only be bought by the owner in the dashboard. Quote them from the result,
-    not from memory.
+    not from memory. Where the workspace is offered monthly plans, numbers come
+    only with a plan instead, and a workspace with no plan, or no slot left,
+    cannot buy one. ``includedInPlan: true`` means buying that number now
+    charges nothing; ``rentalInPlan: true`` alone means it charges setup and
+    the first month, then the plan pays its rental (a plan gives its numbers
+    free once per 30 days, so replacing a released number is charged).
 
     Results with ``warm: true`` come first: Speko already holds them activated,
     so they can place calls the moment they are bought. Prefer one when the
@@ -3735,6 +3766,16 @@ async def create_phone_number(
     it is refused with 403 PHONE_NUMBER_PRICE_REQUIRES_DASHBOARD and its quote,
     so tell the owner its price and that they can buy it on the Phone numbers
     page of the dashboard, or pick a standard-price number.
+    Where the workspace is offered monthly plans, numbers come only with a plan:
+    Starter includes 1, Pro 3 and Scale 5, and the workspace holds no more than
+    that. Only a number the search marked includedInPlan is free; quote the
+    price for any other, including a replacement for a released number. A
+    workspace with no plan is refused with 403 PHONE_NUMBER_PLAN_REQUIRED, and
+    a plan with every number in use with 403 PHONE_NUMBER_PLAN_LIMIT_REACHED;
+    nothing is charged. Do not retry: tell the
+    owner to choose or upgrade a plan in Settings → Billing, or to import a
+    number from their own carrier. Meanwhile outbound calls go out from the
+    shared Speko number; inbound calls need a number of the workspace's own.
     The number renews monthly until it is released with phone_numbers.delete
     (cancelling a receptionist releases its number). Calls are billed at
     $0.09 per connected minute from prepaid credits."""

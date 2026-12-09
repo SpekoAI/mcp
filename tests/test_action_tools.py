@@ -906,6 +906,42 @@ def test_failed_phone_provisioning_says_buy_a_number_not_retry(
     assert "Retry the Speko MCP request" not in next_step
 
 
+@pytest.mark.parametrize("code", ["PHONE_NUMBER_PLAN_REQUIRED", "PHONE_NUMBER_PLAN_LIMIT_REACHED"])
+@pytest.mark.parametrize("profile", [None, "customer", "chatgpt"])
+def test_plan_number_refusal_says_choose_a_plan_not_retry(
+    monkeypatch: pytest.MonkeyPatch, profile: str | None, code: str
+) -> None:
+    # Where plans are sold, numbers come only with a plan: a retry or a top-up
+    # changes nothing. ChatGPT names no plan, price or upgrade (NO_PRICING_PROFILES).
+    if profile is None:
+        monkeypatch.delenv(DEFAULT_PROFILE_ENV_VAR, raising=False)
+    else:
+        monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, profile)
+    response = _error_response(
+        {
+            "error": "Phone numbers come with a monthly plan: Starter 1, Pro 3 and Scale 5.",
+            "code": code,
+            "hint": "Tell the owner to choose a plan in Settings → Billing.",
+            "retryable": False,
+        },
+        status_code=403,
+    )
+    with pytest.raises(http_client.SpekoApiError) as error:
+        http_client._raise_api_error(response)
+
+    next_step = next_step_for_error(error.value, path="/v1/phone-numbers")
+    message = http_client.tool_error_message(error.value, next_step=next_step)
+
+    assert "Retry the Speko MCP request" not in next_step
+    if profile == "chatgpt":
+        assert "current plan" in next_step
+        for word in ("Starter", "Settings → Billing", "upgrade", "$"):
+            assert word not in message
+    else:
+        assert "Settings → Billing" in next_step
+        assert "Do not retry" in next_step
+
+
 def test_platform_hint_reaches_the_model() -> None:
     # Platform attaches `hint` to every coded error from the curated registry,
     # and the parser used to read only `error`/`code` - so the one field written

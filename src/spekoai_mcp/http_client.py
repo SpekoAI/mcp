@@ -960,7 +960,12 @@ def _error_summary(exc: Exception) -> str:
 
     if (
         isinstance(exc, SpekoApiError)
-        and (is_payment_refusal(exc) or exc.code == "SPENDING_CAP_REACHED")
+        and (
+            is_payment_refusal(exc)
+            or exc.code == "SPENDING_CAP_REACHED"
+            # Names the plans and the upgrade (BILLING_POLICY.md §6.3).
+            or exc.code in ("PHONE_NUMBER_PLAN_REQUIRED", "PHONE_NUMBER_PLAN_LIMIT_REACHED")
+        )
         and hides_pricing()
     ):
         return f"Speko API returned {exc.status_code} {exc.code or ''}".rstrip()
