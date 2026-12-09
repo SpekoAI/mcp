@@ -18686,7 +18686,8 @@
                       "type": "string",
                       "enum": [
                         "billing",
-                        "compliance"
+                        "compliance",
+                        "plan"
                       ]
                     },
                     {
@@ -18825,7 +18826,7 @@
     {
       "id": "phone_numbers.get",
       "version": 1,
-      "description": "Get one phone or SIP number owned by the current workspace. setupStatus.status is \"ready\" only when inboundReady, outboundReady and agentReady are all true; check the setupStatus.issues array for what is still missing. A number can also carry suspendedAt with a suspensionReason of \"billing\" or \"compliance\", which blocks calls independently of setupStatus. Use phone_numbers.list to find a number id first.",
+      "description": "Get one phone or SIP number owned by the current workspace. setupStatus.status is \"ready\" only when inboundReady, outboundReady and agentReady are all true; check the setupStatus.issues array for what is still missing. A number can also carry suspendedAt with a suspensionReason of \"billing\", \"compliance\" or \"plan\" (held after the workspace's plan ended), which blocks calls independently of setupStatus. Use phone_numbers.list to find a number id first.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -19087,7 +19088,8 @@
                     "type": "string",
                     "enum": [
                       "billing",
-                      "compliance"
+                      "compliance",
+                      "plan"
                     ]
                   },
                   {
@@ -22525,7 +22527,8 @@
                     "type": "string",
                     "enum": [
                       "billing",
-                      "compliance"
+                      "compliance",
+                      "plan"
                     ]
                   },
                   {
