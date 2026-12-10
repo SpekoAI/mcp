@@ -12,6 +12,7 @@ import logging
 import uvicorn
 
 from spekoai_mcp.auth import build_auth
+from spekoai_mcp.cloud_logging import configure_cloud_logging
 from spekoai_mcp.server import MCP_PATH, create_app
 
 logger = logging.getLogger("spekoai_mcp")
@@ -23,10 +24,8 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8080, help="HTTP bind port (default: 8080).")
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    # JSON lines with a Cloud Logging `severity`, FastMCP's records included.
+    configure_cloud_logging(logging.INFO)
     # httpx logs every request URL at INFO; audio_url includes signed recording
     # URLs whose query string is a credential.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -50,6 +49,9 @@ def main() -> None:
         lifespan="on",
         timeout_graceful_shutdown=2,
         ws="websockets-sansio",
+        # uvicorn's own config gives its loggers plain-text handlers; without
+        # it they propagate to the JSON root handler.
+        log_config=None,
     )
 
 

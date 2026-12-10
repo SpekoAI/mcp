@@ -2466,3 +2466,197 @@ async def test_an_error_frame_without_done_is_a_failure_not_incomplete(
         "Transcription failed (ALL_PROVIDERS_FAILED). "
         f"{action_tools.TRANSCRIBE_PROVIDERS_FAILED_NEXT_STEP}"
     )
+
+
+# --- synthesis_id input (audio.transcribe) ------------------------------------
+# 667 link refusals in 5 days: agents passed the 15-minute synthesis link to
+# audio.transcribe after it expired, or re-typed it.
+
+
+async def test_transcribe_by_synthesis_id_re_signs_the_stored_clip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    synthesis_id = "0b6f3c1e-9a52-4c1d-8e2f-3a4b5c6d7e8f"
+    seen: dict[str, Any] = {"api": [], "fetched": []}
+
+    async def fake_api(method: str, path: str, body: Any = None) -> dict[str, Any]:
+        seen["api"].append((method, path))
+        return {"id": synthesis_id, "url": SIGNED_URL, "contentType": "audio/wav"}
+
+    async def fake_fetch(url: str) -> tuple[bytes, str]:
+        seen["fetched"].append(url)
+        return WAV, "audio/wav"
+
+    async def fake_router(audio: bytes, **kwargs: Any) -> dict[str, Any]:
+        seen["audio"] = audio
+        return _router_response()
+
+    monkeypatch.setattr(http_client, "call_speko_api", fake_api)
+    monkeypatch.setattr(action_tools, "_fetch_audio", fake_fetch)
+    monkeypatch.setattr(http_client, "router_bearer_token", lambda: "sk_live_test")
+    monkeypatch.setattr(http_client, "post_router_transcription", fake_router)
+
+    out = await action_tools.transcribe_audio(synthesis_id=synthesis_id, language="en")
+
+    assert seen["api"] == [("GET", f"/v1/synthesize/{synthesis_id}/link")]
+    # Only the freshly signed link is fetched, never one the agent kept.
+    assert seen["fetched"] == [SIGNED_URL]
+    assert seen["audio"] == WAV
+    assert out.structured_content["text"] == "Your table is ready."
+
+
+async def test_transcribe_by_synthesis_id_says_synthesize_again_once_the_audio_is_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_api(method: str, path: str, body: Any = None) -> dict[str, Any]:
+        raise http_client.SpekoApiError(
+            404, "No stored audio for this id", code="SYNTHESIS_AUDIO_NOT_FOUND"
+        )
+
+    async def unreachable(url: str) -> tuple[bytes, str]:
+        raise AssertionError("nothing is fetched without a fresh link")
+
+    monkeypatch.setattr(http_client, "call_speko_api", fake_api)
+    monkeypatch.setattr(action_tools, "_fetch_audio", unreachable)
+
+    with pytest.raises(ToolError, match="Synthesize the text again with audio.synthesize"):
+        await action_tools.transcribe_audio(synthesis_id="0b6f3c1e")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"audio_url": "https://x.test/a.wav", "synthesis_id": "abc"}, "not both"),
+        ({}, "Send audio_url"),
+        ({"audio_url": "  ", "synthesis_id": ""}, "Send audio_url"),
+    ],
+)
+async def test_transcribe_needs_exactly_one_audio_source(
+    monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any], message: str
+) -> None:
+    async def unreachable(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("no request is made")
+
+    monkeypatch.setattr(action_tools, "_fetch_audio", unreachable)
+    monkeypatch.setattr(http_client, "call_speko_api", unreachable)
+    with pytest.raises(ToolError, match=message):
+        await action_tools.transcribe_audio(**kwargs)
+
+
+async def test_linked_synthesis_sends_transcription_by_synthesis_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    synthesis_id = "0b6f3c1e-9a52-4c1d-8e2f-3a4b5c6d7e8f"
+    _platform_returning(monkeypatch, _link_response(id=synthesis_id, sizeBytes=10**6))
+
+    out = await action_tools.synthesize_speech({"text": "hi", "intent": {"language": "en"}})
+
+    text = out.content[0].text
+    assert f"pass synthesis_id '{synthesis_id}' to audio.transcribe" in text
+    assert "Pass this URL as audio_url" not in text
+    assert "synthesis_id" in (action_tools.synthesize_speech.__doc__ or "")
+
+
+# --- Router failures on audio.transcribe ---------------------------------------
+
+
+async def _router_failure(monkeypatch: pytest.MonkeyPatch, status: int, code: str) -> ToolError:
+    async def fake_fetch(url: str) -> tuple[bytes, str]:
+        return WAV, "audio/wav"
+
+    async def failing_router(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        raise http_client.SpekoApiError(
+            status, f"{code}: refused", code=code, trace_id="rreq_abcdefghijklmnopqrstuvwx"
+        )
+
+    monkeypatch.setattr(action_tools, "_fetch_audio", fake_fetch)
+    monkeypatch.setattr(http_client, "router_bearer_token", lambda: "sk_live_test")
+    monkeypatch.setattr(http_client, "post_router_transcription", failing_router)
+    with pytest.raises(ToolError) as error:
+        await action_tools.transcribe_audio("https://storage.example.com/rec.wav")
+    return error.value
+
+
+@pytest.mark.parametrize(
+    ("can_read_balance", "first_step"),
+    [
+        (True, "Call credits.balance.get to read the balance."),
+        (False, "Ask the user to check the credit balance in the Speko dashboard."),
+    ],
+)
+async def test_router_insufficient_credit_says_to_check_the_balance_and_wait(
+    monkeypatch: pytest.MonkeyPatch, can_read_balance: bool, first_step: str
+) -> None:
+    monkeypatch.setattr(
+        action_tools,
+        "session_can_call",
+        lambda name: can_read_balance if name == "credits.balance.get" else True,
+    )
+    error = await _router_failure(monkeypatch, 402, "insufficient_credit")
+    text = str(error)
+    assert f"next_step={first_step}" in text
+    assert (
+        "If the balance is positive, recent requests still hold part of it for a few minutes. "
+        "Wait a few minutes and retry before you ask the user to top up."
+    ) in text
+    assert "trace_id=rreq_abcdefghijklmnopqrstuvwx" in text
+
+
+async def test_router_provider_error_does_not_say_to_retry_the_same_audio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = await _router_failure(monkeypatch, 502, "provider_error")
+    text = str(error)
+    assert f"next_step={action_tools.TRANSCRIBE_PROVIDER_ERROR_NEXT_STEP}" in text
+    assert "could not return a complete transcript" in text
+    assert "Retry the Speko MCP request" not in text
+
+
+@pytest.mark.parametrize(
+    ("headers", "body", "request_id"),
+    [
+        (
+            {"Speko-Request-ID": "rreq_abcdefghijklmnopqrstuvwx"},
+            {"error": {"code": "provider_error", "message": "failed"}},
+            "rreq_abcdefghijklmnopqrstuvwx",
+        ),
+        (
+            {},
+            {
+                "error": {
+                    "code": "provider_error",
+                    "message": "failed",
+                    "request_id": "rreq_ABCDEFGHIJKLMNOPQRSTUVWX",
+                }
+            },
+            "rreq_ABCDEFGHIJKLMNOPQRSTUVWX",
+        ),
+        ({"Speko-Request-ID": "not-a-request-id"}, {"error": {"code": "x"}}, None),
+    ],
+)
+async def test_router_errors_carry_the_router_request_id(
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    request_id: str | None,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, json=body, headers=headers)
+
+    monkeypatch.setenv("SPEKOAI_ROUTER_URL", "https://router.example.test")
+    monkeypatch.setattr(http_client, "_TEST_TRANSPORT", httpx.MockTransport(handler))
+    with pytest.raises(http_client.SpekoApiError) as error:
+        await http_client.post_router_transcription(
+            WAV, request_payload={"language": "en"}, token="sk_live_test"
+        )
+    assert error.value.trace_id == request_id
+
+
+def test_router_insufficient_credit_on_synthesize_gets_the_same_wait_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(action_tools, "session_can_call", lambda name: True)
+    exc = http_client.SpekoApiError(402, "insufficient credit", code="insufficient_credit")
+    step = action_tools.next_step_for_error(exc, path="/v1/synthesize")
+    assert step.startswith("Call credits.balance.get to read the balance.")
+    assert "Wait a few minutes and retry before you ask the user to top up." in step

@@ -25,6 +25,7 @@ import re
 from typing import Any
 
 import mcp.types as mt
+from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
 BODY = "body"
@@ -67,8 +68,73 @@ _SESSION_STATUSES = frozenset({"created", "connecting", "active", "ended", "fail
 
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)")
 # 'en', 'en-US', 'yue': a bare language a model put where the intent object goes.
-_BARE_LANGUAGE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z]{2})?")
 _UNDERSCORE_LANGUAGE = re.compile(r"([A-Za-z]{2,3})_([A-Za-z]{2})")
+# A BCP-47-shaped tag: a 2-3 letter language and optional subtags such as a
+# script (zh-Hans), a region (pt-BR, es-419) or both. `_` is read as `-`.
+_LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*")
+
+# Language NAMES models put where a code goes (`intent: "English"`: 37 Platform
+# 400s in prod 2026-11-28..12-03). Only names with one clear code, in English
+# and in the language itself; anything else gets _intent_language_message.
+_LANGUAGE_NAMES = {
+    "english": "en",
+    "spanish": "es",
+    "español": "es",
+    "espanol": "es",
+    "french": "fr",
+    "français": "fr",
+    "francais": "fr",
+    "german": "de",
+    "deutsch": "de",
+    "italian": "it",
+    "italiano": "it",
+    "portuguese": "pt",
+    "português": "pt",
+    "portugues": "pt",
+    "dutch": "nl",
+    "nederlands": "nl",
+    "japanese": "ja",
+    "日本語": "ja",
+    "korean": "ko",
+    "한국어": "ko",
+    "hindi": "hi",
+    "हिन्दी": "hi",
+    "arabic": "ar",
+    "العربية": "ar",
+    "russian": "ru",
+    "русский": "ru",
+    "polish": "pl",
+    "polski": "pl",
+    "turkish": "tr",
+    "türkçe": "tr",
+}
+def _intent_language_message(value: str) -> str:
+    return (
+        "intent.language must be a BCP-47 language code such as 'en', 'es' or 'pt-BR', "
+        f'sent as intent: {{"language": "en"}}. {value.strip()[:40]!r} is neither a '
+        "language code nor a language name this server knows."
+    )
+
+
+def _language_code(value: str) -> str | None:
+    """The code for a language name such as 'English' or 'Português', else None."""
+    return _LANGUAGE_NAMES.get(value.strip().casefold())
+
+
+def _language_from_string(value: str) -> str | None:
+    """A language code for an intent sent as a bare string, else None.
+
+    A tag passes through (`en_US` becomes `en-US`); a known name becomes its
+    code ('English' becomes 'en').
+    """
+    text = value.strip()
+    match = _UNDERSCORE_LANGUAGE.fullmatch(text)
+    if match is not None:
+        return f"{match.group(1).lower()}-{match.group(2).upper()}"
+    if _LANGUAGE_TAG.fullmatch(text):
+        return text.replace("_", "-")
+    return _language_code(text)
+
 
 # `phone_numbers.available.search` takes 'US' | 'CA'; models send the name.
 _COUNTRY_NAMES = {
@@ -183,12 +249,20 @@ def _lift_transcribe_intent(args: dict[str, Any]) -> None:
     other keys (optimizeFor, region) is left for validation, so no preference
     is dropped without the caller hearing about it.
     """
-    intent = _as_object(args.get("intent"))
+    raw = args.get("intent")
+    intent = _as_object(raw)
+    if intent is None and isinstance(raw, str):
+        # `intent: "English"`, `intent: "en"` or `intent: "zh-Hans"`.
+        code = _language_from_string(raw)
+        if code is None:
+            raise ToolError(_intent_language_message(raw))
+        intent = {"language": code}
     if intent is None or set(intent) != {"language"}:
         return
     language = intent.get("language")
     if not isinstance(language, str) or not language.strip():
         return
+    language = _language_code(language) or language
     if "language" in args and args["language"] != language:
         return
     args["language"] = language
@@ -213,16 +287,18 @@ def _repair_synthesize_body(body: dict[str, Any]) -> dict[str, Any]:
         parsed = _as_object(intent)
         if parsed is not None:
             intent = parsed
-        elif _BARE_LANGUAGE.fullmatch(intent.strip()) or _UNDERSCORE_LANGUAGE.fullmatch(
-            intent.strip()
-        ):
-            intent = {"language": intent.strip()}
+        elif (code := _language_from_string(intent)) is not None:
+            intent = {"language": code}
+        else:
+            raise ToolError(_intent_language_message(intent))
     if isinstance(intent, dict):
         intent = dict(intent)
         language = intent.get("language")
         match = _UNDERSCORE_LANGUAGE.fullmatch(language) if isinstance(language, str) else None
         if match is not None:
             intent["language"] = f"{match.group(1).lower()}-{match.group(2).upper()}"
+        elif isinstance(language, str) and (code := _language_code(language)) is not None:
+            intent["language"] = code
     if intent is not None:
         body["intent"] = intent
     constraints = body.get("constraints")

@@ -99,6 +99,51 @@ def session_is_api_key() -> bool:
     return isinstance(claims, dict) and claims.get("auth_method") == "api_key"
 
 
+# Scopes each manifest action requires (`requiredScopes`). The Platform refuses
+# a call without them (403 ACTION_SCOPE_DENIED); prod 2026-11-28..12-03 had 70
+# such refusals of credits.balance.get from grants without `speko:billing`,
+# agents retrying in a loop because the tool was listed.
+_MANIFEST_REQUIRED_SCOPES: dict[str, frozenset[str]] = {
+    entry["id"]: frozenset(entry.get("requiredScopes", [])) for entry in action_entries()
+}
+# A legacy grant passes every scope check (`hasRequiredScopes` in
+# packages/action-contracts).
+_LEGACY_FULL_SCOPE = "speko:legacy-full"
+
+
+def session_granted_scopes() -> frozenset[str] | None:
+    """The scopes of the current request's token, or None when they are unknown.
+
+    OAuth tokens carry the grant's scopes and API-key tokens carry the key's
+    scopes from /v1/auth/api-key-context (SpekoApiKeyVerifier), the same lists
+    the Platform checks. With no token (a local stdio session), or a token whose
+    scope list names no `speko:` scope (no Speko grant this server can read),
+    nothing is known and nothing is hidden.
+    """
+    scopes = getattr(get_access_token(), "scopes", None)
+    if not isinstance(scopes, list | tuple | set | frozenset):
+        return None
+    granted = frozenset(scope for scope in scopes if isinstance(scope, str))
+    if not any(scope.startswith("speko:") for scope in granted):
+        return None
+    return granted
+
+
+def session_has_scopes_for(name: str) -> bool:
+    """Whether the session's grant has every scope the action ``name`` requires.
+
+    Mirrors the Platform's `hasRequiredScopes`. Tools that are not manifest
+    actions, and sessions whose scopes are unknown, always pass.
+    """
+    required = _MANIFEST_REQUIRED_SCOPES.get(name)
+    if not required:
+        return True
+    granted = session_granted_scopes()
+    if granted is None:
+        return True
+    return _LEGACY_FULL_SCOPE in granted or required <= granted
+
+
 # The `connector` profile is the surface published in assistant directories
 # (Anthropic's MCP Directory first).
 #
@@ -934,8 +979,11 @@ class ToolProfileMiddleware(Middleware):
     ) -> Sequence[Tool]:
         tools = _for_profile(await call_next(context), current_profile())
         if session_is_api_key():
-            return [tool for tool in tools if tool.name not in _OAUTH_ONLY_MANIFEST_TOOL_NAMES]
-        return tools
+            tools = [tool for tool in tools if tool.name not in _OAUTH_ONLY_MANIFEST_TOOL_NAMES]
+        # A tool whose action needs a scope the grant lacks only answers 403, so
+        # it is not listed. A call still reaches the Platform, whose refusal
+        # says which scope to grant.
+        return [tool for tool in tools if session_has_scopes_for(tool.name)]
 
     async def on_call_tool(
         self,
@@ -1120,14 +1168,17 @@ def profile_serves_tool(name: str, profile: str | None) -> bool:
 def session_can_call(name: str) -> bool:
     """Whether the current request's session can call ``name``.
 
-    The deployment's profile must serve it, and an action the server refuses
-    to API keys must not be offered to an API-key session. Mirrors the two
-    checks in ``ToolProfileMiddleware``, so an error message never points the
-    model at a tool this session cannot call.
+    The deployment's profile must serve it, an action the server refuses to
+    API keys must not be offered to an API-key session, and the session's
+    grant must have the scopes the action requires. Mirrors the checks in
+    ``ToolProfileMiddleware.on_list_tools``, so an error message never points
+    the model at a tool this session cannot call.
     """
     if not profile_serves_tool(name, current_profile()):
         return False
-    return not (session_is_api_key() and name in _OAUTH_ONLY_MANIFEST_TOOL_NAMES)
+    if session_is_api_key() and name in _OAUTH_ONLY_MANIFEST_TOOL_NAMES:
+        return False
+    return session_has_scopes_for(name)
 
 
 def profile_serves_phone_calls(profile: str | None) -> bool:

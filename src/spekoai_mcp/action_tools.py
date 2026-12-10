@@ -562,6 +562,31 @@ TRANSCRIBE_PROVIDERS_FAILED_NEXT_STEP = (
     "shorter clips, or retry once later."
 )
 
+# The Router's own refusals (`error.code`, lowercase): insufficient_credit on
+# audio.transcribe and audio.synthesize, provider_error on audio.transcribe.
+# `insufficient_credit` can come with a positive balance: the Router holds
+# credit for recent requests for a few minutes after they finish, so an agent
+# that told the user to top up was often wrong. `provider_error` came with the
+# generic "Retry" step, and agents resent the same audio many times.
+ROUTER_INSUFFICIENT_CREDIT_CODE = "insufficient_credit"
+ROUTER_PROVIDER_ERROR_CODE = "provider_error"
+TRANSCRIBE_PROVIDER_ERROR_NEXT_STEP = (
+    "The provider could not return a complete transcript of this audio. Do not resend "
+    "the same audio again and again. Retry once later, or send the audio in another "
+    "format or as a shorter segment."
+)
+
+
+def _router_insufficient_credit_next_step() -> str:
+    wait = (
+        "If the balance is positive, recent requests still hold part of it for a few "
+        "minutes. Wait a few minutes and retry before you ask the user to top up."
+    )
+    if session_can_call("credits.balance.get"):
+        return f"Call credits.balance.get to read the balance. {wait}"
+    return f"Ask the user to check the credit balance in the Speko dashboard. {wait}"
+
+
 # The workspace's automatic number purchase failed. Platform keeps that outcome
 # and replays it on every later call without contacting the carrier again, so
 # the generic "Retry" step produced identical 502s. A number bought by hand
@@ -1029,6 +1054,16 @@ def transcribe_audio_url_doc(profile: str | None) -> str:
     )
 
 
+def transcribe_synthesis_id_doc(profile: str | None) -> str:
+    if not _serves("audio.synthesize", profile):
+        return "Not used on this server: send audio_url."
+    return (
+        "The synthesis_id an audio.synthesize result returned. Use it instead of audio_url "
+        "to transcribe that clip: it works after the 15-minute link expires (the audio is "
+        "kept about 24 hours). Send audio_url or synthesis_id, not both."
+    )
+
+
 def create_agent_body_doc(profile: str | None) -> str:
     tiers = (
         " The stack tiers available for a given description, and their stt/llm/tts "
@@ -1254,7 +1289,13 @@ def profile_tool_texts(profile: str | None) -> dict[str, tuple[str | None, dict[
     """Description and parameter text per tool function for ``profile``."""
     return {
         "synthesize_speech": (None, {"body": synthesize_body_doc(profile)}),
-        "transcribe_audio": (None, {"audio_url": transcribe_audio_url_doc(profile)}),
+        "transcribe_audio": (
+            None,
+            {
+                "audio_url": transcribe_audio_url_doc(profile),
+                "synthesis_id": transcribe_synthesis_id_doc(profile),
+            },
+        ),
         "create_agent": (
             create_agent_doc(profile),
             {"body": create_agent_body_doc(profile)},
@@ -1271,9 +1312,13 @@ async def synthesize_speech(
     """Synthesize speech from text, returning a download link and base64 audio.
 
     Routed across TTS providers by the intent. The result carries a signed
-    download URL (valid 15 minutes) that can be shared or passed as `audio_url`
-    to audio.transcribe, plus the audio as base64 with its content type and
-    sample rate when the clip is small enough to embed.
+    download URL (valid 15 minutes) to share, a `synthesis_id`, and the audio as
+    base64 with its content type and sample rate when the clip is small enough
+    to embed. To transcribe a stored clip, pass its `synthesis_id` to
+    audio.transcribe, not the URL: the id keeps working after the link expires.
+    A short clip served by the Router can come back as inline audio only, with
+    no `synthesis_id` and no link; such a clip is not stored, so do not look
+    for an id.
 
     Served by the Speko Router when the request is one the Router's speech body
     can express, and by the Platform endpoint otherwise — a request naming
@@ -1519,7 +1564,12 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
         f"({_MAX_AUDIO_BYTES // (1024 * 1024)} MB); synthesize shorter text to "
         "transcribe it."
         if isinstance(size, int) and size > _MAX_AUDIO_BYTES
-        else "Pass this URL as audio_url to audio.transcribe to transcribe it."
+        else (
+            f"To transcribe it, pass synthesis_id '{synthesis_id}' to audio.transcribe "
+            "(not the URL, which expires)."
+            if isinstance(synthesis_id, str) and synthesis_id
+            else "Pass this URL as audio_url to audio.transcribe to transcribe it."
+        )
     )
     # A user lost a clip when this link expired (tkt_02551956, 2026-10-30);
     # the stored audio outlives the link, so name the way back to it.
@@ -1555,21 +1605,7 @@ async def get_synthesis_link(
     this answers SYNTHESIS_AUDIO_NOT_FOUND and the text has to be synthesized
     again.
     """
-    try:
-        link = await http_client.call_speko_api(
-            "GET", f"/v1/synthesize/{http_client.path_segment(synthesis_id)}/link"
-        )
-    except (http_client.SpekoApiError, http_client.SpekoAuthError) as exc:
-        raise tool_error(
-            exc,
-            next_step=(
-                "Synthesize the text again with audio.synthesize."
-                if getattr(exc, "code", None) == "SYNTHESIS_AUDIO_NOT_FOUND"
-                else next_step_for_error(exc, path="/v1/synthesize")
-            ),
-        ) from exc
-    if not isinstance(link, dict) or not isinstance(link.get("url"), str):
-        raise ToolError("Speko returned no audio link.")
+    link = await _fresh_synthesis_link(synthesis_id)
     payload = {
         "synthesis_id": synthesis_id,
         "url": link["url"],
@@ -1593,6 +1629,30 @@ async def get_synthesis_link(
         if audio:
             out = with_stored_audio_block(out, audio, payload["content_type"])
     return out
+
+
+async def _fresh_synthesis_link(synthesis_id: str) -> dict[str, Any]:
+    """A fresh signed link for stored synthesis audio (GET /v1/synthesize/{id}/link).
+
+    Shared by audio.synthesis.get and audio.transcribe's `synthesis_id`, so both
+    re-sign the stored clip the same way and give the same next steps.
+    """
+    try:
+        link = await http_client.call_speko_api(
+            "GET", f"/v1/synthesize/{http_client.path_segment(synthesis_id)}/link"
+        )
+    except (http_client.SpekoApiError, http_client.SpekoAuthError) as exc:
+        raise tool_error(
+            exc,
+            next_step=(
+                "Synthesize the text again with audio.synthesize."
+                if getattr(exc, "code", None) == "SYNTHESIS_AUDIO_NOT_FOUND"
+                else next_step_for_error(exc, path="/v1/synthesize")
+            ),
+        ) from exc
+    if not isinstance(link, dict) or not isinstance(link.get("url"), str):
+        raise ToolError("Speko returned no audio link.")
+    return link
 
 
 async def _download_synthesized_audio(url: str) -> bytes | None:
@@ -1741,9 +1801,13 @@ def _reject_non_audio_link(url: str) -> None:
 
 async def transcribe_audio(
     audio_url: Annotated[
-        str,
+        str | None,
         Field(description=(transcribe_audio_url_doc(None))),
-    ],
+    ] = None,
+    synthesis_id: Annotated[
+        str | None,
+        Field(description=transcribe_synthesis_id_doc(None)),
+    ] = None,
     language: Annotated[
         str,
         Field(description="BCP-47 language tag such as 'en' or 'es-MX'."),
@@ -1766,12 +1830,34 @@ async def transcribe_audio(
     """Transcribe audio to text.
 
     Speech to text only: no audio is generated and none is returned.
-    Google Drive's "can't scan for viruses" confirmation pages are refused as
-    web pages; use a link that downloads the audio without a confirmation form.
+    Send `audio_url` for a file, or `synthesis_id` for a clip synthesized
+    earlier on this server. Google Drive's "can't scan for viruses" confirmation pages are
+    refused as web pages; use a link that downloads the audio without a
+    confirmation form.
     """
-    audio_url = _normalize_audio_url(audio_url)
-    _reject_non_audio_link(audio_url)
-    audio, content_type = await _fetch_audio(audio_url)
+    audio_url = audio_url.strip() if isinstance(audio_url, str) and audio_url.strip() else None
+    synthesis_id = (
+        synthesis_id.strip() if isinstance(synthesis_id, str) and synthesis_id.strip() else None
+    )
+    if audio_url and synthesis_id:
+        raise ToolError(
+            "Send audio_url or synthesis_id, not both. For a clip from audio.synthesize, "
+            "send only its synthesis_id."
+        )
+    if synthesis_id:
+        # The stored clip, re-signed now: a link the agent kept from the
+        # synthesize result is often expired by the time it transcribes.
+        link = await _fresh_synthesis_link(synthesis_id)
+        audio, content_type = await _fetch_audio(link["url"])
+    elif audio_url:
+        audio_url = _normalize_audio_url(audio_url)
+        _reject_non_audio_link(audio_url)
+        audio, content_type = await _fetch_audio(audio_url)
+    else:
+        raise ToolError(
+            "Send audio_url (an https link to the audio file) or synthesis_id (from a "
+            "synthesis result)."
+        )
     router_token = http_client.router_bearer_token()
 
     # The Router is the current transcription product, and its automatic
@@ -2662,6 +2748,13 @@ def next_step_for_error(exc: Exception, *, path: str) -> str:
     if isinstance(exc, http_client.SpekoApiError):
         if exc.code == ALL_PROVIDERS_FAILED_CODE and path == "/v1/transcribe":
             return TRANSCRIBE_PROVIDERS_FAILED_NEXT_STEP
+        if exc.code == ROUTER_INSUFFICIENT_CREDIT_CODE and path in (
+            "/v1/transcribe",
+            "/v1/synthesize",
+        ):
+            return _router_insufficient_credit_next_step()
+        if exc.code == ROUTER_PROVIDER_ERROR_CODE and path == "/v1/transcribe":
+            return TRANSCRIBE_PROVIDER_ERROR_NEXT_STEP
         if exc.code == ALL_PROVIDERS_FAILED_CODE and path == "/v1/synthesize":
             return SYNTHESIZE_PROVIDERS_FAILED_NEXT_STEP
         if exc.code == PHONE_NUMBER_PROVISIONING_FAILED_CODE:

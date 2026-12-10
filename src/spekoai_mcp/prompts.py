@@ -11,7 +11,7 @@ instead, rather than silently returning a broken scaffold.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, cast, get_args
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import PromptError
@@ -29,6 +29,26 @@ MigrationRuntime = Literal["node", "bun", "deno", "python"]
 
 
 _TS_ONLY_SCENARIOS: set[Scenario] = {"voice_conversation", "livekit_agent"}
+Platform = Literal["livekit", "pipecat", "retell", "vapi"]
+
+
+def _choice(argument: str, value: object, allowed: object) -> str:
+    """``value`` when it is one of the ``allowed`` Literal's values, else a PromptError.
+
+    The prompt arguments are plain strings, not Literal enums: clients send
+    their own unfilled placeholder (`'$1'`), and a Literal mismatch failed in
+    argument validation with an ERROR traceback (about 40 in prod
+    2026-11-28..12-03). This names the values the argument takes instead.
+    """
+    options = get_args(allowed)
+    text = value.strip().lower() if isinstance(value, str) else ""
+    if text in options:
+        return text
+    raise PromptError(
+        f"{argument}={value!r} is not a valid value. Use one of: "
+        + ", ".join(repr(option) for option in options)
+        + "."
+    )
 
 
 def _install_cmd(runtime: Runtime, packages: list[str]) -> str:
@@ -475,11 +495,9 @@ def _quickstart_messages(language: Language, runtime: Runtime) -> list[Message]:
 
 
 def register_prompts(mcp: FastMCP) -> None:
-    # Inline Literal types on the decorated signature — FastMCP resolves
-    # the prompt's argument types via Pydantic TypeAdapter, which cannot
-    # see module-level `Scenario = Literal[...]` aliases under
-    # `from __future__ import annotations`. Inlining sidesteps the
-    # forward-ref resolution issue without disabling future-annotations.
+    # Arguments are plain `str` and checked by `_choice`, so a client's unfilled
+    # placeholder gets a message naming the valid values, not a validation
+    # traceback. The prompt descriptions list those values.
     @mcp.prompt(
         name="scaffold_project",
         title="Scaffold a Speko project",
@@ -489,19 +507,18 @@ def register_prompts(mcp: FastMCP) -> None:
             "batch_transcribe (TS or Python), livekit_agent (TS), "
             "quickstart (TS or Python). voice_conversation and "
             "livekit_agent are TypeScript-only; choose "
-            "language='typescript' for those."
+            "language='typescript' for those. language: typescript or "
+            "python. runtime: node, bun or deno."
         ),
     )
     def scaffold_project(
-        scenario: Literal[
-            "voice_conversation",
-            "batch_transcribe",
-            "livekit_agent",
-            "quickstart",
-        ],
-        language: Literal["typescript", "python"] = "typescript",
-        runtime: Literal["bun", "node", "deno"] = "node",
+        scenario: str,
+        language: str = "typescript",
+        runtime: str = "node",
     ) -> list[Message]:
+        scenario = cast(Scenario, _choice("scenario", scenario, Scenario))
+        language = cast(Language, _choice("language", language, Language))
+        runtime = cast(Runtime, _choice("runtime", runtime, Runtime))
         if scenario in _TS_ONLY_SCENARIOS and language == "python":
             suggestion = "quickstart" if scenario == "voice_conversation" else "batch_transcribe"
             raise PromptError(
@@ -529,15 +546,19 @@ def register_prompts(mcp: FastMCP) -> None:
             "Guided migration from LiveKit, Pipecat, Retell, or Vapi to "
             "Speko. Reads the provider-specific migration guide, inspects "
             "the codebase, converts config when available, maps tools, "
-            "tests, and deploys only after user confirmation."
+            "tests, and deploys only after user confirmation. "
+            "from_platform: livekit, pipecat, retell or vapi. "
+            "runtime: node, bun, deno or python."
         ),
     )
     def migrate_voice_agent(
-        from_platform: Literal["livekit", "pipecat", "retell", "vapi"],
+        from_platform: str,
         workspace_root: str = ".",
         config_path: str | None = None,
-        runtime: Literal["node", "bun", "deno", "python"] = "node",
+        runtime: str = "node",
     ) -> list[Message]:
+        from_platform = _choice("from_platform", from_platform, Platform)
+        runtime = _choice("runtime", runtime, MigrationRuntime)
         guide_uri = f"spekoai://docs/migration-{from_platform}"
         config_step = (
             f"Read `{config_path}`, call `migration.external_config.parse("

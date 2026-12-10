@@ -807,6 +807,28 @@ def _router_error_code(resp: httpx.Response) -> str | None:
     return error if isinstance(error, str) and error else None
 
 
+# The Router mints a request id (`rreq_` + 24 base64url characters) for each
+# request and returns it in the `Speko-Request-ID` header and in the error body
+# as `error.request_id` (runtime relay/edge/errors.go). It is the id the Router's
+# own logs carry, so it is the trace id of a Router failure.
+_ROUTER_REQUEST_ID = re.compile(r"rreq_[A-Za-z0-9_-]{1,64}")
+
+
+def _router_request_id(resp: httpx.Response) -> str | None:
+    """The Router's request id for ``resp``, from the header or the error body."""
+    candidates: list[Any] = [resp.headers.get("speko-request-id")]
+    try:
+        payload = resp.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        candidates.append(payload["error"].get("request_id"))
+    for value in candidates:
+        if isinstance(value, str) and _ROUTER_REQUEST_ID.fullmatch(value.strip()):
+            return value.strip()
+    return None
+
+
 async def post_router_transcription(
     audio: bytes,
     *,
@@ -850,7 +872,7 @@ async def post_router_transcription(
         raise SpekoApiError(
             response.status_code,
             details.message,
-            trace_id=details.trace_id,
+            trace_id=_router_request_id(response) or details.trace_id,
             code=_router_error_code(response),
             balance_usd=details.balance_usd,
         )
@@ -897,7 +919,7 @@ async def post_router_speech(
         raise SpekoApiError(
             response.status_code,
             details.message,
-            trace_id=details.trace_id,
+            trace_id=_router_request_id(response) or details.trace_id,
             code=_router_error_code(response),
             balance_usd=details.balance_usd,
         )

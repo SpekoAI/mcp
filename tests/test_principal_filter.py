@@ -50,3 +50,61 @@ async def test_api_key_session_cannot_call_them(monkeypatch: pytest.MonkeyPatch)
     _authenticate_as(monkeypatch, "api_key")
     with pytest.raises(NotFoundError):
         await create_server().call_tool("api_keys.create", {"name": "x"})
+
+
+# --- granted scopes ---------------------------------------------------------
+# credits.balance.get needs `speko:billing`. Grants without it got 403
+# ACTION_SCOPE_DENIED, 70 times in prod 2026-11-28..12-03, because the tool was
+# listed and agents kept calling it.
+
+
+def _grant(monkeypatch: pytest.MonkeyPatch, scopes: list[str], auth_method: str | None) -> None:
+    token = SimpleNamespace(
+        scopes=scopes, claims={"auth_method": auth_method} if auth_method else {}
+    )
+    monkeypatch.setattr(profiles, "get_access_token", lambda: token)
+
+
+@pytest.mark.parametrize("auth_method", [None, "api_key"])
+async def test_a_grant_without_billing_does_not_list_billing_actions(
+    monkeypatch: pytest.MonkeyPatch, auth_method: str | None
+) -> None:
+    monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, CUSTOMER_PROFILE)
+    _grant(monkeypatch, ["openid", "speko:read", "speko:write"], auth_method)
+    names = {tool.name for tool in await create_server().list_tools()}
+    assert "credits.balance.get" not in names
+    assert "agents.list" in names
+    assert not profiles.session_can_call("credits.balance.get")
+    assert profiles.session_can_call("agents.list")
+
+
+async def test_a_grant_with_billing_lists_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, CUSTOMER_PROFILE)
+    _grant(monkeypatch, ["speko:read", "speko:billing"], None)
+    names = {tool.name for tool in await create_server().list_tools()}
+    assert "credits.balance.get" in names
+    assert profiles.session_can_call("credits.balance.get")
+
+
+async def test_a_legacy_full_grant_lists_everything_it_listed_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, CUSTOMER_PROFILE)
+    _grant(monkeypatch, ["speko:legacy-full"], None)
+    legacy = {tool.name for tool in await create_server().list_tools()}
+    _authenticate_as(monkeypatch, None)
+    unscoped = {tool.name for tool in await create_server().list_tools()}
+    assert legacy == unscoped
+    assert "credits.balance.get" in legacy
+
+
+@pytest.mark.parametrize("scopes", [None, [], ["api_key"]])
+def test_unknown_scopes_hide_nothing(
+    monkeypatch: pytest.MonkeyPatch, scopes: list[str] | None
+) -> None:
+    token = SimpleNamespace(claims={}, **({} if scopes is None else {"scopes": scopes}))
+    monkeypatch.setattr(profiles, "get_access_token", lambda: token)
+    assert profiles.session_granted_scopes() is None
+    assert profiles.session_has_scopes_for("credits.balance.get")
+    monkeypatch.setattr(profiles, "get_access_token", lambda: None)
+    assert profiles.session_has_scopes_for("credits.balance.get")

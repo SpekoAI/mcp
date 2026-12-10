@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from spekoai_mcp import http_client
@@ -355,6 +356,30 @@ async def test_transcribe_intent_language_becomes_the_language_argument(api: Any
     assert reshaped == {"audio_url": "https://x.test/a.wav", "language": "es"}
 
 
+@pytest.mark.parametrize(
+    ("intent", "language"),
+    [("English", "en"), ("zh-Hans", "zh-Hans"), ("es-419", "es-419"), ("en_US", "en-US")],
+)
+async def test_transcribe_string_intent_becomes_the_language_argument(
+    api: Any, intent: str, language: str
+) -> None:
+    schema = await _schema("audio.transcribe")
+    reshaped = normalize_arguments(
+        "audio.transcribe", schema, {"audio_url": "https://x.test/a.wav", "intent": intent}
+    )
+    assert reshaped == {"audio_url": "https://x.test/a.wav", "language": language}
+
+
+async def test_transcribe_intent_that_is_no_language_is_refused_with_its_value(api: Any) -> None:
+    schema = await _schema("audio.transcribe")
+    with pytest.raises(ToolError, match="'high quality' is neither a language code"):
+        normalize_arguments(
+            "audio.transcribe",
+            schema,
+            {"audio_url": "https://x.test/a.wav", "intent": "high quality"},
+        )
+
+
 async def test_transcribe_intent_with_other_keys_is_left_alone(api: Any) -> None:
     """Lifting the language alone would drop optimizeFor without telling the caller."""
     schema = await _schema("audio.transcribe")
@@ -381,6 +406,14 @@ async def test_transcribe_intent_that_disagrees_with_language_is_left_alone(api:
         ({"intent": "de"}, {"intent": {"language": "de"}}),
         ({"intent": "en_US"}, {"intent": {"language": "en-US"}}),
         ({"intent": {"language": "pt_br"}}, {"intent": {"language": "pt-BR"}}),
+        ({"intent": "English"}, {"intent": {"language": "en"}}),
+        ({"intent": "spanish"}, {"intent": {"language": "es"}}),
+        ({"intent": " Português "}, {"intent": {"language": "pt"}}),
+        ({"intent": {"language": "German"}}, {"intent": {"language": "de"}}),
+        # Script and numeric-region subtags are codes too.
+        ({"intent": "zh-Hans"}, {"intent": {"language": "zh-Hans"}}),
+        ({"intent": "es-419"}, {"intent": {"language": "es-419"}}),
+        ({"intent": "sr_Latn"}, {"intent": {"language": "sr-Latn"}}),
         (
             {"constraints": {"allowedProviders": ["cartesia"]}},
             {"constraints": {"allowedProviders": {"tts": ["cartesia"]}}},
@@ -402,7 +435,6 @@ async def test_synthesize_body_shapes_are_repaired(
     [
         {"speed": "fast"},
         {"spokenForm": "yes"},
-        {"intent": "English"},
         {"constraints": {"allowedProviders": {"tts": ["cartesia"]}}},
     ],
 )
@@ -449,3 +481,48 @@ async def test_voice_search_query_is_sent_as_name(
     await create_server().call_tool("voices.search", {"query": "Charon"})
     assert api.calls[-1]["path"] == "/v1/tts/voices"
     assert api.calls[-1]["query"]["name"] == "Charon"
+
+
+@pytest.mark.parametrize("intent", ["Klingon", "English please", "{not json"])
+async def test_synthesize_intent_that_is_no_language_names_intent_language(
+    api: Any, intent: str
+) -> None:
+    """`intent: "English"` was 37 Platform 400s; an unknown name now says what to send."""
+    schema = await _schema("audio.synthesize")
+    with pytest.raises(ToolError, match=r"intent\.language must be a BCP-47 language code"):
+        normalize_arguments("audio.synthesize", schema, {"body": {"text": "hi", "intent": intent}})
+
+
+@pytest.mark.parametrize(
+    ("intent", "language"),
+    [("English", "en"), ("es", "es"), ({"language": "Français"}, "fr")],
+)
+async def test_transcribe_intent_language_name_becomes_the_language_argument(
+    api: Any, intent: Any, language: str
+) -> None:
+    schema = await _schema("audio.transcribe")
+    sent = {"audio_url": "https://x.test/a.wav", "intent": intent}
+    assert normalize_arguments("audio.transcribe", schema, sent) == {
+        "audio_url": "https://x.test/a.wav",
+        "language": language,
+    }
+
+
+async def test_transcribe_intent_that_is_no_language_names_intent_language(api: Any) -> None:
+    schema = await _schema("audio.transcribe")
+    with pytest.raises(ToolError, match=r"intent\.language"):
+        normalize_arguments(
+            "audio.transcribe", schema, {"audio_url": "https://x.test/a.wav", "intent": "Klingon"}
+        )
+
+
+async def test_an_unknown_intent_reaches_the_caller_as_a_tool_error(api: Any) -> None:
+    """Raised in the middleware, the message is the tool result, not a protocol error."""
+    async with Client(create_server()) as client:
+        out = await client.call_tool(
+            "audio.synthesize",
+            {"body": {"text": "hi", "intent": "Klingon"}},
+            raise_on_error=False,
+        )
+    assert out.is_error
+    assert "intent.language" in out.content[0].text
