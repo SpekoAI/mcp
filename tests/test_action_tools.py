@@ -940,6 +940,12 @@ def test_plan_number_refusal_says_choose_a_plan_not_retry(
     else:
         assert "Settings → Billing" in next_step
         assert "Do not retry" in next_step
+        # A workspace with no plan has none to fill; one at the cap releases a number.
+        if code == "PHONE_NUMBER_PLAN_REQUIRED":
+            assert "has no plan" in next_step
+            assert "left to take" not in next_step
+        else:
+            assert "release a number" in next_step
 
 
 @pytest.mark.parametrize("profile", [None, "chatgpt"])

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Phone numbers under plans: a workspace with no plan is told it has none and to choose one (`PHONE_NUMBER_PLAN_REQUIRED`), and one at its cap to release a number or upgrade (`PHONE_NUMBER_PLAN_LIMIT_REACHED`); both said "none left to take", and plans can be yearly as well as monthly. `phone_numbers.available.search` and `phone_numbers.create` no longer say every purchase debits credit: a number the search marks `includedInPlan` is free, a monthly plan's extra goes on its invoice, and a yearly plan's extra rents from credit. `receptionist.go_live` says the same: nothing in a free plan slot, and none without a plan where plans are sold. Connector calls with no number of the workspace's own go out from the shared Speko number, except a Pipecat agent's; the first call no longer buys one. After failed automatic setup, the agent quotes the price the search returns instead of saying a number is billed to credit.
+
 ## 0.2.69
 
 - Out of credit, the user is sent to the Speko billing page instead of straight to a payment page. The billing page needs a dashboard sign-in. There the user adds credit from $5, and sees the plans where the workspace is offered them. The top-up link in a payment refusal and the link from `billing.top_up_link.create` both open that page (the platform redirects them), and the refusal text, the tool description and the Add credit card now say so. A session that cannot call `billing.top_up_link.create` is given the billing page; it is no longer pointed at `billing.checkout.create`, which itself is unchanged. Every billing page link the server names ends in `?from=mcp`, so the plans there open on the tab meant for MCP users. The ChatGPT host is unchanged: no link, no billing page and no prices.

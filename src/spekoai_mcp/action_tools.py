@@ -630,11 +630,17 @@ def _phone_number_plan_next_step(code: str | None = None) -> str:
             "numbers page of the dashboard, or to import a number from their own carrier. "
             + without
         )
+    if code == "PHONE_NUMBER_PLAN_LIMIT_REACHED":
+        return (
+            "This workspace's plan already holds every phone number it may take. Do not "
+            "retry and do not offer a top-up: tell the user to release a number, upgrade "
+            "the plan in the dashboard (Settings → Billing), or import a number from their "
+            "own carrier. " + without
+        )
     return (
-        "Phone numbers come only with a monthly plan on this workspace, and it has none "
-        "left to take. Do not retry and do not offer a top-up: tell the user to choose or "
-        "upgrade a plan in the dashboard (Settings → Billing), or to import a number from "
-        "their own carrier. " + without
+        "Phone numbers come only with a plan on this workspace, and it has no plan. Do "
+        "not retry and do not offer a top-up: tell the user to choose a plan in the "
+        "dashboard (Settings → Billing), or to import a number from their own carrier. " + without
     )
 
 
@@ -652,8 +658,9 @@ def _phone_provisioning_failed_next_step() -> str:
         return step.rstrip()
     if all(profile_serves_tool(name, profile) for name in _PHONE_NUMBER_PURCHASE_TOOLS):
         step += (
-            "Tell the user, and with their approval (a number is billed to workspace "
-            "credit) buy one with phone_numbers.available.search then "
+            "Tell the user, and with their approval (quote the price "
+            "phone_numbers.available.search returns, or that the plan includes the "
+            "number) buy one with phone_numbers.available.search then "
             "phone_numbers.create, or have them buy it on the Phone numbers page. "
         )
     else:
@@ -3801,12 +3808,13 @@ async def search_available_phone_numbers(
 
     PRICES are per number and are the ones a purchase charges:
     ``upfrontCostUsd`` is the one-time setup and ``monthlyCostUsd`` the monthly
-    rental, both debited from prepaid credits. Most numbers are $1 setup and
-    $2/month; a number the carrier charges more for (``aboveStandardPrice:
-    true``, e.g. a vanity toll-free number) costs the carrier's price and can
-    only be bought by the owner in the dashboard. Quote them from the result,
-    not from memory. Where the workspace is offered monthly plans, numbers come
-    only with a plan instead, and a workspace with no plan cannot buy one.
+    rental, debited from prepaid credits unless the plan fields below say
+    otherwise. Most numbers are $1 setup and $2/month; a number the carrier
+    charges more for (``aboveStandardPrice: true``, e.g. a vanity toll-free
+    number) costs the carrier's price and can only be bought by the owner in
+    the dashboard. Quote them from the result, not from memory. Where the
+    workspace is offered plans, numbers come only with a plan instead, and a
+    workspace with no plan cannot buy one.
     ``includedInPlan: true`` means buying that number now charges nothing;
     ``rentalInPlan: true`` alone means it charges setup and the first month,
     then the plan pays its rental (a plan gives its numbers free once per 30
@@ -3822,12 +3830,13 @@ async def search_available_phone_numbers(
     verification (KYB) is approved and number purchasing is enabled. The error
     names the step; the user completes it on the Phone numbers page, and
     retrying before then fails the same way. BUYING one does not follow from it.
-    A purchase debits the workspace's prepaid credits (setup plus the first
-    month; it is not a card payment or a checkout). OAuth connector users
-    normally do not need this search: their first outbound call automatically
-    purchases a dedicated US number after the phone authorization accepted at
-    sign-in. Manual dashboard/API callers retain the declaration and purchase
-    flow. Never collect or submit KYB fields in chat.
+    Outside a plan, a purchase debits the workspace's prepaid credits (setup
+    plus the first month; it is not a checkout). OAuth connector users
+    normally do not need this search: where the shared Speko number is on,
+    their outbound calls use it until the workspace has a number of its own
+    (not a Pipecat agent's); otherwise an eligible first call buys one. Manual
+    dashboard/API callers retain the declaration and purchase flow. Never
+    collect or submit KYB fields in chat.
     """
     return await call_list(
         "GET",
@@ -3872,19 +3881,20 @@ async def create_phone_number(
     confirmAdditionalNumber: true only after the owner agreed to another one.
     Setup is never refunded. The search result's upfrontCostUsd (setup) and
     monthlyCostUsd (rental) are the exact prices, $1 setup plus $2/month for
-    most numbers, debited from prepaid workspace credits (setup plus the first
-    month now). A number with aboveStandardPrice cannot be bought from here:
+    most numbers, debited from prepaid credits (setup plus the first month
+    now) unless the search marked it includedInPlan or extraOnPlan. A number
+    with aboveStandardPrice cannot be bought from here:
     it is refused with 403 PHONE_NUMBER_PRICE_REQUIRES_DASHBOARD and its quote,
     so tell the owner its price and that they can buy it on the Phone numbers
     page of the dashboard, or pick a standard-price number.
-    Where the workspace is offered monthly plans, numbers come only with a plan:
+    Where the workspace is offered plans, numbers come only with a plan:
     Starter includes 1, Pro 3 and Scale 5. Only a number the search marked
     includedInPlan is free; quote the price for any other, including a
-    replacement for a released number. Up to 20 more are extras on the plan's
-    invoice, charged to the card, so this tool is refused with 403
-    PHONE_NUMBER_EXTRA_REQUIRES_DASHBOARD: the owner buys one on the Phone
-    numbers page. A workspace with no plan is refused with 403
-    PHONE_NUMBER_PLAN_REQUIRED, and one at that cap with 403
+    replacement for a released number. Up to 20 more are extras: on a monthly
+    plan charged to the card on its invoice, so this tool is refused with 403
+    PHONE_NUMBER_EXTRA_REQUIRES_DASHBOARD (the owner buys one on the Phone
+    numbers page); on a yearly plan from prepaid credits. A workspace with no
+    plan is refused with 403 PHONE_NUMBER_PLAN_REQUIRED, and one at that cap with 403
     PHONE_NUMBER_PLAN_LIMIT_REACHED; nothing is charged. Do not retry: tell the
     owner to choose or upgrade a plan in Settings → Billing, or to import a
     number from their own carrier. Meanwhile outbound calls go out from the
