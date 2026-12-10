@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+## 0.2.69
+
 - Out of credit, the user is sent to the Speko billing page instead of straight to a payment page. The billing page needs a dashboard sign-in. There the user adds credit from $5, and sees the plans where the workspace is offered them. The top-up link in a payment refusal and the link from `billing.top_up_link.create` both open that page (the platform redirects them), and the refusal text, the tool description and the Add credit card now say so. A session that cannot call `billing.top_up_link.create` is given the billing page; it is no longer pointed at `billing.checkout.create`, which itself is unchanged. Every billing page link the server names ends in `?from=mcp`, so the plans there open on the tab meant for MCP users. The ChatGPT host is unchanged: no link, no billing page and no prices.
+- Where plans are sold, phone numbers come only with a plan. `phone_numbers.create` and `receptionist.setup` describe the refusals `PHONE_NUMBER_PLAN_REQUIRED`, `PHONE_NUMBER_PLAN_LIMIT_REACHED` and `PHONE_NUMBER_EXTRA_REQUIRES_DASHBOARD`: nothing was ordered, and a retry or a top-up changes nothing, so the agent sends the user to the dashboard. A number's `suspensionReason` can be `plan` (held after the workspace's plan ended). `credits.balance.get` lists `expiringCredits`, the part that came from a plan and when it expires; top-ups never expire.
+- The Router's `insufficient_credit` on `audio.transcribe` and `audio.synthesize` no longer sends the agent straight to a top-up: recent requests hold part of a positive balance for a few minutes, so it reads the balance and waits before asking the user to pay. A `provider_error` on `audio.transcribe` says not to resend the same audio again and again (#4166).
+- A tool whose action needs a scope the session's grant lacks (such as `credits.balance.get` without `speko:billing`) is no longer listed, so agents stop retrying a 403 in a loop. A language name sent where a code goes (`intent: "English"`) is read as its code; prompt arguments outside their allowed values name the valid ones (#4166).
+- `support.ticket.create`: questions the docs answer, such as commercial use of generated audio or numbers for personal verification codes, are answered from the docs, not ticketed.
+- Logs are JSON lines with a Cloud Logging `severity`, uvicorn's included (#4166).
 
 ## 0.2.68
 

@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "spekoai-mcp"
-version = "0.2.68"
+version = "0.2.69"
 description = "Model Context Protocol server for Speko — voice-AI tools for Claude Code, OpenCode, Cursor, and other AI coding tools"
 readme = "README.md"
 license = { text = "MIT" }
