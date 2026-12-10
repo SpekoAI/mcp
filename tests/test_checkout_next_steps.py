@@ -3,8 +3,10 @@
 A 402 that a top-up clears (`INSUFFICIENT_CREDITS`, `DESTINATION_REQUIRES_CARD`,
 `PHONE_NUMBER_PROVISIONING_CREDITS_REQUIRED`, `PHONE_NUMBER_CARD_REQUIRED`)
 names its cause, then the one-tap `topUpUrl` where the surface may show one.
-Without a link it names the tool or page this session can use. ChatGPT gets
-neither a link nor a billing URL: OpenAI bans checkout initiation in a plugin.
+Without a link it names the tool or page this session can use. Every route
+leads to the billing page (plans and add credit), never straight to checkout.
+ChatGPT gets neither a link nor a billing URL: OpenAI bans checkout initiation
+in a plugin.
 The text states facts and names tools, and never suggests an amount.
 """
 
@@ -25,6 +27,9 @@ from spekoai_mcp.action_tools import SPENDING_CAP_REACHED_NEXT_STEP, next_step_f
 from spekoai_mcp.credit_exhaustion import balance_result_text
 from spekoai_mcp.profiles import DEFAULT_PROFILE_ENV_VAR
 from spekoai_mcp.server import create_server
+
+# A plan named in payment copy: plans show only where the workspace is offered them.
+_PLAN_WORD = re.compile(r"\bplans?\b", re.IGNORECASE)
 
 TOP_UP_URL = "https://platform.speko.ai/v1/public/top-up/tu1.claims.mac"
 TOOL = payment.TOP_UP_LINK_TOOL
@@ -121,10 +126,12 @@ def test_payment_refusal_without_a_link(
         _assert_plan_only(step)
         return
     assert "returns the same refusal" in step
+    assert http_client.CHECKOUT_ACTION_ID not in step
     if tool:
         assert TOOL in step
+        assert "billing page (sign-in needed)" in step
     else:
-        assert http_client.BILLING_URL in step
+        assert "https://platform.speko.ai/settings/billing?from=mcp" in step
 
 
 @pytest.mark.parametrize(("profile", "auth_method", "linkable", "tool"), SURFACES)
@@ -143,8 +150,30 @@ def test_payment_refusal_with_a_link(
     _assert_no_script(step)
     assert (TOP_UP_URL in step) is linkable
     if linkable:
-        assert "picks the amount, from $5" in step
-        assert http_client.BILLING_URL not in step
+        assert "billing page (sign-in needed), where the user adds credit from $5" in step
+        # Plans show only where the workspace is offered them: nothing promises one.
+        assert not _PLAN_WORD.search(step)
+        assert "settings/billing" not in step
+
+
+@pytest.mark.parametrize("code", PAYMENT_CODES)
+def test_session_with_only_checkout_gets_the_billing_page(
+    monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    # No shipped profile serves checkout without the link tool today; a session
+    # that could would still get the billing page, not checkout.
+    _use(monkeypatch, "customer", "oauth")
+    monkeypatch.setattr(
+        profiles, "session_can_call", lambda name: name == http_client.CHECKOUT_ACTION_ID
+    )
+    step = next_step_for_error(_error(code), path="/v1/sessions/phone")
+    assert "https://platform.speko.ai/settings/billing?from=mcp" in step
+    assert http_client.CHECKOUT_ACTION_ID not in step
+    assert TOOL not in step
+    assert not _PLAN_WORD.search(step)
+    assert "returns the same refusal" in step
+    _assert_no_suggested_amount(step)
+    _assert_no_script(step)
 
 
 def test_card_required_cause() -> None:
@@ -205,7 +234,7 @@ def test_spending_cap_step_never_points_at_the_billing_page(
         return
     assert "Adding credit does not clear it." in step
     assert "billing.spending_cap.update" in step
-    assert http_client.BILLING_URL not in step
+    assert "settings/billing" not in step
     assert TOP_UP_URL not in step
     if not profiles.session_can_call("billing.spending_cap.update"):
         assert step == SPENDING_CAP_REACHED_NEXT_STEP
@@ -478,6 +507,7 @@ async def test_top_up_link_tool_refuses_a_foreign_link(
     with pytest.raises(ToolError) as raised:
         await create_server().call_tool(TOOL, {})
     assert "evil.example" not in str(raised.value)
+    assert "https://platform.speko.ai/settings/billing?from=mcp " in str(raised.value)
 
 
 @pytest.mark.parametrize(
@@ -518,6 +548,23 @@ def test_add_credit_card_follows_the_mcp_apps_handshake() -> None:
     assert 'request("ui/open-link", { url: url })' in html
     # The button only opens Speko's own one-tap links.
     assert "platform\\.speko\\.ai|platform-staging\\.speko\\.dev" in html
+
+
+def test_add_credit_copy_describes_the_billing_page_without_vendors() -> None:
+    from importlib.resources import files
+
+    from spekoai_mcp import apps
+
+    html = (files("spekoai_mcp._apps") / "top_up.html").read_text(encoding="utf-8")
+    for text in (html, apps.TOP_UP_WIDGET_DESCRIPTION, str(apps.TOP_UP_META)):
+        assert "Stripe" not in text
+        assert "Apple Pay" not in text
+        assert "payment link" not in text.lower()
+        assert "renews" not in text.lower()
+    assert "Add credit from $5." in html
+    for text in (html, apps.TOP_UP_WIDGET_DESCRIPTION, str(apps.TOP_UP_META)):
+        # Plans show only where the workspace is offered them: the card promises none.
+        assert not _PLAN_WORD.search(text)
 
 
 async def test_payment_refusal_hands_back_the_call_to_retry(

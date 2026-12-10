@@ -3006,12 +3006,11 @@ TOP_UP_LINK_PATH = "/v1/billing/top-up-link"
 
 
 async def create_top_up_link() -> ToolResult:
-    """Get a one-tap payment link that adds credit to this workspace.
+    """Get a link to the Speko billing page, to add credit to this workspace.
 
-    The link opens a secure Stripe payment page where the user picks the amount,
-    from $5 to $10,000, and pays into this workspace only. Creating the link
-    moves no money and nothing renews. The link works for 7 days. On hosts that
-    show apps, the result is an Add credit button.
+    The link opens the billing page (sign-in needed), where the user adds credit
+    from $5. Creating the link moves no money. The link works for 7 days. On hosts
+    that show apps, the result is an Add credit button.
     """
     try:
         payload = await http_client.call_speko_api("POST", TOP_UP_LINK_PATH, {"purpose": "generic"})
@@ -3021,8 +3020,8 @@ async def create_top_up_link() -> ToolResult:
     # URL in front of the user, whatever the response says.
     if http_client.safe_top_up_url(payload.get("url")) is None:
         raise ToolError(
-            "Speko did not return a usable payment link. "
-            f"A workspace owner or admin can add credit at {http_client.BILLING_URL}."
+            f"Speko did not return a usable link. Billing page: {http_client.BILLING_URL} "
+            "A workspace owner or admin can add credit there."
         )
     return result(payload, text="Created a top-up link.")
 

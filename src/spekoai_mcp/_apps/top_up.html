@@ -84,12 +84,12 @@
   </head>
   <body>
     <div class="card" id="card">
-      <p class="muted" id="status">Preparing the payment link…</p>
+      <p class="muted" id="status">Preparing the billing link…</p>
       <p class="muted" id="error" role="alert" hidden></p>
       <div id="content" hidden>
         <p class="title">Add credit to your Speko workspace</p>
         <p class="muted">
-          Opens a secure Stripe payment page. You choose the amount, from $5. Nothing renews.
+          Opens your Speko billing page (sign-in needed). Add credit from $5.
         </p>
         <div class="actions">
           <button type="button" id="open">Add credit</button>
@@ -144,7 +144,7 @@
         function render(data) {
           var candidate = data && typeof data.url === "string" ? data.url : "";
           if (!LINK.test(candidate)) {
-            fail("The payment link is not available. Ask again in a moment.");
+            fail("The billing link is not available. Ask again in a moment.");
             return;
           }
           url = candidate;
@@ -184,7 +184,7 @@
           if (message.method === "ui/notifications/tool-result") {
             var params = message.params || {};
             if (params.isError) {
-              fail("The payment link is not available. Ask again in a moment.");
+              fail("The billing link is not available. Ask again in a moment.");
               return;
             }
             render(params.structuredContent);

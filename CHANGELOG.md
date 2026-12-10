@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Out of credit, the user is sent to the Speko billing page instead of straight to a payment page. The billing page needs a dashboard sign-in. There the user adds credit from $5, and sees the plans where the workspace is offered them. The top-up link in a payment refusal and the link from `billing.top_up_link.create` both open that page (the platform redirects them), and the refusal text, the tool description and the Add credit card now say so. A session that cannot call `billing.top_up_link.create` is given the billing page; it is no longer pointed at `billing.checkout.create`, which itself is unchanged. Every billing page link the server names ends in `?from=mcp`, so the plans there open on the tab meant for MCP users. The ChatGPT host is unchanged: no link, no billing page and no prices.
+
 ## 0.2.68
 
 - Directory phone calls: the opening line says only that the caller is an AI assistant. When the call is actually recorded, the platform adds "This call may be recorded." after that line; when recording is off, nothing about recording is said. Agent prompts carrying the old disclosure rule get the new one: disclose once, never to an automated menu, once to the first live person after a transfer (#4209).

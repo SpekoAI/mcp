@@ -39,8 +39,8 @@ PAYMENT_CODES = frozenset(
     }
 )
 
-# Surfaces whose model may hand the user a payment link. Not chatgpt: OpenAI
-# bans checkout initiation in a plugin, links included.
+# Surfaces whose model may hand the user the refusal's top-up link. Not chatgpt:
+# OpenAI bans checkout initiation in a plugin, links included.
 LINK_PROFILES = frozenset({"connector", "customer", "muse", "dictator"})
 CHATGPT_PROFILE = "chatgpt"
 
@@ -127,6 +127,12 @@ _AFTER_PAYMENT = (
     "request returns the same refusal."
 )
 
+# What the top-up link and the billing page offer. MCP-issued links redirect to
+# the billing page (`?from=mcp`), so every branch of `how_to_pay` describes the
+# same page. It names no plan: plans show there only where the workspace is
+# offered them and has none, which this server cannot see.
+_BILLING_PAGE = "the Speko billing page (sign-in needed), where the user adds credit from $5"
+
 
 def paywall_arm(organization_id: str) -> str:
     """The experiment bucket for an organization: stable and 50/50."""
@@ -185,7 +191,11 @@ def remedy(exc: http_client.SpekoApiError) -> str:
 
 
 def how_to_pay(top_up_url: str | None) -> str:
-    """How this session pays: the link if the surface may show one, else the tool or page."""
+    """How this session pays: the link if the surface may show one, else the tool or page.
+
+    Every branch leads to the billing page. A session that can call
+    `billing.checkout.create` but not the link tool is not offered checkout.
+    """
     from spekoai_mcp.profiles import current_profile, session_can_call
 
     profile = current_profile()
@@ -194,25 +204,17 @@ def how_to_pay(top_up_url: str | None) -> str:
     url = top_up_url if profile in LINK_PROFILES else None
     button = session_can_call(TOP_UP_LINK_TOOL)
     if url:
-        parts = [
-            f"Top-up link: {url} It opens a secure payment page where the user picks the "
-            "amount, from $5 (Apple Pay and Link work)."
-        ]
+        parts = [f"Top-up link: {url} It opens {_BILLING_PAGE}."]
         if button and session_arm() == BUTTON_ARM:
             parts.append(f"{TOP_UP_LINK_TOOL} shows this link to the user as an Add credit button.")
         parts.append(_AFTER_PAYMENT)
         return " ".join(parts)
     if button:
-        return (
-            f"{TOP_UP_LINK_TOOL} returns a payment link where the user picks the amount, "
-            f"from $5. {_AFTER_PAYMENT}"
-        )
-    if http_client.checkout_available():
-        return (
-            f"{http_client.CHECKOUT_ACTION_ID} returns a payment link for an amount the user "
-            f"names, from $5 to $10,000. {_AFTER_PAYMENT}"
-        )
-    return f"A workspace owner or admin adds credit at {http_client.BILLING_URL}. {_AFTER_PAYMENT}"
+        return f"{TOP_UP_LINK_TOOL} returns a link to {_BILLING_PAGE}. {_AFTER_PAYMENT}"
+    return (
+        f"Billing page: {http_client.BILLING_URL} A workspace owner or admin adds credit "
+        f"there from $5. {_AFTER_PAYMENT}"
+    )
 
 
 def payment_step(exc: http_client.SpekoApiError) -> str:

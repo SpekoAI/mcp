@@ -57,10 +57,12 @@ class SpekoAuthError(RuntimeError):
 
 INSUFFICIENT_CREDITS_CODE = "INSUFFICIENT_CREDITS"
 
-# Where a workspace owner adds credit. The hosted dashboard, not the API host:
-# every out-of-credit message points here so the model has one concrete next
-# step to hand the user instead of "inspect the response details".
-BILLING_URL = "https://platform.speko.ai/settings/billing"
+# Where a workspace owner adds credit or picks a plan. The hosted dashboard, not
+# the API host: every out-of-credit message points here so the model has one
+# concrete next step to hand the user instead of "inspect the response details".
+# `from=mcp` opens the page on the plans tab meant for MCP users; MCP-issued
+# top-up links redirect to the same address.
+BILLING_URL = "https://platform.speko.ai/settings/billing?from=mcp"
 # Allow-list so an error body can never put an arbitrary link in front of the user.
 _TOP_UP_URL_HOSTS = frozenset({urlsplit(BILLING_URL).hostname, "platform-staging.speko.dev"})
 # A whole-string match, not urlsplit: urlsplit reads `https://evil\@host/...`
@@ -69,24 +71,15 @@ _TOP_UP_URL = re.compile(
     r"https://([A-Za-z0-9.-]+)/v1/public/top-up/[A-Za-z0-9._-]+(?:\?amount=[0-9]+)?"
 )
 
-# A Stripe Checkout link the model can put in the chat. When an agent gave one,
-# 84% of workspaces paid within a day (prod 2026-10-12..25), but only 18% of
-# workspaces blocked by a 402 were ever given one: no message named the tool.
-# Offered only where `checkout_available()` says this session can call it, and
-# with no suggested amount: the user picks it. The wording of every payment
-# refusal lives in `payment.py`.
+# The direct Stripe Checkout tool, for an amount the user names. Payment
+# refusals used to name it when the session had no top-up link tool: when an
+# agent gave a checkout link, 84% of workspaces paid within a day (prod
+# 2026-10-12..25), but only 18% of workspaces blocked by a 402 were ever given
+# one. Refusals now send the user to the billing page instead, where the plans
+# are (`payment.how_to_pay`); the tool itself is unchanged, and
+# `payment.PRICING_TOOLS` still counts it. The wording of every payment refusal
+# lives in `payment.py`.
 CHECKOUT_ACTION_ID = "billing.checkout.create"
-
-
-def checkout_available() -> bool:
-    """Whether this session can call `billing.checkout.create`.
-
-    Imported at call time, like `_platform_headers`: profiles imports the
-    action manifest, which must not load when this module does.
-    """
-    from spekoai_mcp.profiles import session_can_call
-
-    return session_can_call(CHECKOUT_ACTION_ID)
 
 
 class SpekoApiError(RuntimeError):
@@ -940,9 +933,9 @@ def _credit_exhausted_message(exc: SpekoApiError) -> str:
     """The one out-of-credit message every tool surface renders.
 
     Written for the model to relay: it names the cause, the concrete remedy
-    (a checkout link where this session can create one, else the billing page
-    and who can act on it), and says plainly that retrying without a top-up
-    fails the same way, so the model does not loop.
+    (the refusal's top-up link or the link tool where this session may use
+    them, else the billing page and who can act on it), and says plainly that
+    retrying without a top-up fails the same way, so the model does not loop.
     """
     from spekoai_mcp.payment import cause as plan_cause
     from spekoai_mcp.payment import hides_pricing, remedy
