@@ -170,6 +170,8 @@ async def test_card_required_destination_says_top_up_once_not_retry(api: Any) ->
         'API error 404: {"detail":{"code":"voice_not_found"}}',
         "All providers failed (1 attempted): cartesia/sonic-3.5: 422 Cartesia API error "
         "400: invalid voice specification: voice ID must be a valid UUID",
+        "All providers failed (1 attempted): The provider refused the requested voice. "
+        "Choose another voice, or leave it out to use the default.",
     ],
 )
 async def test_unknown_voice_points_at_voices_list(api: Any, upstream: str) -> None:

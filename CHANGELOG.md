@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `audio.synthesize` still points at `voices.list` when the server words a vendor's voice refusal itself ("refused the requested voice") instead of passing the vendor's text through.
+
 ## 0.2.70
 
 - The `audio.synthesize` player now plays in ChatGPT. It sent `ui/initialize` but never `ui/notifications/initialized`, and a host sends the tool result only after that notification. So ChatGPT dropped the player 5 s after it loaded ("MCP app initialization timed out"), and the user had no player, although synthesis worked. The player also gives the audio to `<audio>` as a `data:` URL, not a `blob:` URL: the default MCP Apps CSP (`media-src 'self' data:`) blocks `blob:`, so a host that enforces it showed the controls but could not play the clip. The player also tells the host its height, like the other cards (#4282).

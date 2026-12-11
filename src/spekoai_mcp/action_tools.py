@@ -2769,7 +2769,13 @@ def next_step_for_error(exc: Exception, *, path: str) -> str:
     return "Retry the Speko MCP request or inspect the Speko API response details."
 
 
-_UNKNOWN_VOICE_MARKERS = ("voice_not_found", "voice id must be a valid uuid")
+# The server words vendor voice refusals itself ("refused the requested
+# voice"); the vendor markers stay for older servers.
+_UNKNOWN_VOICE_MARKERS = (
+    "voice_not_found",
+    "voice id must be a valid uuid",
+    "refused the requested voice",
+)
 
 
 def _is_unknown_voice(exc: http_client.SpekoApiError) -> bool:
