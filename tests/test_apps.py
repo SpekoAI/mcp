@@ -17,6 +17,7 @@ from spekoai_mcp.apps import (
     OPENAI_TOOL_INVOCATION_META_KEY,
     OPENAI_WIDGET_DESCRIPTION_META_KEY,
     OPENAI_WIDGET_DOMAIN_META_KEY,
+    TOP_UP_URI,
 )
 from spekoai_mcp.server import create_public_server, create_server
 from spekoai_mcp.setup_tools import MCP_ENDPOINT
@@ -251,6 +252,47 @@ async def test_connect_card_follows_the_host_handshake() -> None:
         "ui/open-link",
     ):
         assert method in html
+
+
+@pytest.mark.parametrize(
+    ("public", "uri"),
+    [(False, AUDIO_PLAYER_URI), (False, TOP_UP_URI), (True, CONNECT_URI)],
+)
+async def test_every_view_completes_the_host_handshake(public: bool, uri: str) -> None:
+    """A host sends nothing, the tool result included, until the view answers
+    `ui/initialize` with `ui/notifications/initialized` (MCP Apps 2026-01-26).
+
+    On 2026-12-11 the ChatGPT desktop app dropped the audio player 5 s after
+    its frame loaded ("MCP app initialization timed out"): the player sent
+    `ui/initialize` but never the notification, so the audio never arrived.
+    """
+    server = create_public_server() if public else create_server()
+    html = (await server.read_resource(uri)).contents[0].content
+    assert isinstance(html, str)
+    for marker in (
+        '"ui/initialize"',
+        '"ui/notifications/tool-result"',
+        '"ui/notifications/size-changed"',
+    ):
+        assert marker in html, marker
+    # The acknowledgment belongs in the branch that handles the host's reply
+    # to `ui/initialize`: sent earlier it precedes the handshake, and sent
+    # anywhere else it can go unsent.
+    assert re.search(
+        r"if \(message\.id === INITIALIZE_ID && message\.result\) \{[^}]*"
+        r'notify\("ui/notifications/initialized"',
+        html,
+    )
+
+
+async def test_player_plays_under_the_default_app_csp() -> None:
+    """The player declares no `ui.csp`, so a host applies the MCP Apps default,
+    `media-src 'self' data:`. A `blob:` object URL is outside it and fails
+    with media error 4, so the audio must reach `<audio>` as a `data:` URL."""
+    html = (await create_server().read_resource(AUDIO_PLAYER_URI)).contents[0].content
+    assert isinstance(html, str)
+    assert "readAsDataURL" in html
+    assert "URL.createObjectURL(" not in html
 
 
 async def test_setup_connect_returns_the_steps() -> None:

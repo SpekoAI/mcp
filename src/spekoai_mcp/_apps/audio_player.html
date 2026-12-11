@@ -96,7 +96,7 @@
     </style>
   </head>
   <body>
-    <div class="card">
+    <div class="card" id="card">
       <div class="row">
         <span class="title">Speko speech</span>
         <a class="download" id="download" hidden download>Download</a>
@@ -117,17 +117,30 @@
         var playerEl = document.getElementById("player");
         var metaEl = document.getElementById("meta");
         var downloadEl = document.getElementById("download");
-        var objectUrl = null;
         var rendered = false;
+
+        function send(message) {
+          window.parent.postMessage(message, "*");
+        }
+
+        function notify(method, params) {
+          send({ jsonrpc: "2.0", method: method, params: params });
+        }
+
+        // Tell the host the content height so it never sizes the frame to 0.
+        function reportSize() {
+          var card = document.getElementById("card");
+          notify("ui/notifications/size-changed", {
+            width: Math.ceil(document.documentElement.scrollWidth),
+            height: Math.ceil(card.getBoundingClientRect().height) + 28,
+          });
+        }
 
         function fail(message) {
           statusEl.hidden = true;
           errorEl.hidden = false;
           errorEl.textContent = message;
-        }
-
-        function send(message) {
-          window.parent.postMessage(message, "*");
+          reportSize();
         }
 
         // --- decoding -------------------------------------------------
@@ -228,6 +241,7 @@
               downloadEl.rel = "noopener";
               downloadEl.textContent = "Open audio";
               downloadEl.hidden = false;
+              reportSize();
               // A sandboxed frame may not open windows itself; ask the host.
               downloadEl.addEventListener("click", function (event) {
                 event.preventDefault();
@@ -263,17 +277,25 @@
             blob = new Blob([bytes], { type: contentType });
           }
 
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
-          objectUrl = URL.createObjectURL(blob);
-
-          playerEl.src = objectUrl;
-          playerEl.hidden = false;
-          statusEl.hidden = true;
+          // A `data:` URL, not `URL.createObjectURL`: the MCP Apps default
+          // CSP is `media-src 'self' data:`, and `blob:` is outside it, so a
+          // host enforcing that policy refuses an object URL (media error 4).
           rendered = true;
+          var reader = new FileReader();
+          reader.onload = function () {
+            playerEl.src = reader.result;
+            playerEl.hidden = false;
+            statusEl.hidden = true;
 
-          downloadEl.href = objectUrl;
-          downloadEl.download = "speko-speech." + extensionFor(blob.type);
-          downloadEl.hidden = false;
+            downloadEl.href = reader.result;
+            downloadEl.download = "speko-speech." + extensionFor(blob.type);
+            downloadEl.hidden = false;
+            reportSize();
+          };
+          reader.onerror = function () {
+            fail("Could not prepare the audio for playback.");
+          };
+          reader.readAsDataURL(blob);
 
           var parts = [];
           if (payload.provider) parts.push(payload.provider);
@@ -296,6 +318,7 @@
             metaEl.appendChild(span);
           });
           metaEl.hidden = parts.length === 0;
+          reportSize();
         }
 
         function applyTheme(hostContext) {
@@ -314,13 +337,22 @@
         var INITIALIZE_ID = 1;
         var OPEN_LINK_ID = 2;
 
+        if (typeof ResizeObserver === "function") {
+          new ResizeObserver(reportSize).observe(document.getElementById("card"));
+        }
+
         window.addEventListener("message", function (event) {
           if (event.source !== window.parent) return;
           var message = event.data;
           if (!message || message.jsonrpc !== "2.0") return;
 
+          // The host sends nothing, the tool result included, until the view
+          // acknowledges the handshake. Without this notification ChatGPT
+          // drops the frame after 5 s ("MCP app initialization timed out").
           if (message.id === INITIALIZE_ID && message.result) {
             applyTheme(message.result.hostContext);
+            notify("ui/notifications/initialized", {});
+            reportSize();
             return;
           }
 
@@ -342,18 +374,27 @@
             return;
           }
 
+          // The spec sends the changed context as `params` itself; older hosts
+          // nest it under `hostContext`.
           if (message.method === "ui/notifications/host-context-changed") {
-            applyTheme((message.params || {}).hostContext);
+            var changed = message.params || {};
+            applyTheme(changed.hostContext || changed);
           }
         });
 
+        // `appInfo` and `appCapabilities` are the MCP Apps spec fields;
+        // `clientInfo` and `capabilities` stay for hosts that read the older
+        // names. The spec's schema drops keys it does not know.
+        var APP_INFO = { name: "speko-audio-player", version: "1.0.0" };
         send({
           jsonrpc: "2.0",
           id: INITIALIZE_ID,
           method: "ui/initialize",
           params: {
+            appInfo: APP_INFO,
+            appCapabilities: {},
+            clientInfo: APP_INFO,
             capabilities: {},
-            clientInfo: { name: "speko-audio-player", version: "1.0.0" },
             protocolVersion: PROTOCOL_VERSION,
           },
         });
