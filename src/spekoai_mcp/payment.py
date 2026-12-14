@@ -8,7 +8,7 @@ wherever it happens.
 The text states facts and names tools; it does not script the assistant.
 Anthropic's connector review rejects tool text that tells Claude how to behave
 or promotes products, and the assistant words the answer better than a fixed
-script does. No amount is suggested: the user picks it.
+script does. A signed Starter offer names its recurring price explicitly.
 """
 
 from __future__ import annotations
@@ -185,8 +185,20 @@ def cause(exc: http_client.SpekoApiError) -> str:
     return _CAUSES.get(code, "")
 
 
+def starter_offer(starter_url: str, billing_url: str) -> str:
+    return (
+        f"[Subscribe to Starter for $5/month]({starter_url}) "
+        "Includes $5 in shared monthly credits. Renews monthly until canceled. "
+        f"Sign in if needed. Checkout link valid for one hour. [Manage billing]({billing_url})"
+    )
+
+
 def remedy(exc: http_client.SpekoApiError) -> str:
     """How this session pays, with the refusal's one-tap link where the surface allows it."""
+    from spekoai_mcp.profiles import current_profile
+
+    if exc.starter_url and exc.top_up_url and current_profile() in LINK_PROFILES:
+        return f"{starter_offer(exc.starter_url, exc.top_up_url)} {_AFTER_PAYMENT}"
     return how_to_pay(exc.top_up_url)
 
 

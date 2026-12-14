@@ -9,6 +9,7 @@ schemas change; an LLM client only sees these descriptions.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import ipaddress
@@ -575,6 +576,33 @@ TRANSCRIBE_PROVIDER_ERROR_NEXT_STEP = (
     "the same audio again and again. Retry once later, or send the audio in another "
     "format or as a shorter segment."
 )
+
+
+async def _router_credit_offer(exc: http_client.SpekoApiError) -> str | None:
+    """Confirm exhaustion on Platform without replaying the audio request."""
+    if (
+        exc.status_code != 402
+        or exc.code != ROUTER_INSUFFICIENT_CREDIT_CODE
+        or current_profile() not in payment.LINK_PROFILES
+    ):
+        return None
+    try:
+        await asyncio.wait_for(
+            http_client.call_speko_api("POST", "/v1/credits/router-credit-check"),
+            timeout=3,
+        )
+    except http_client.SpekoApiError as check:
+        # Control and subscribers keep the original Router guidance.
+        if (
+            check.status_code == 402
+            and check.code == http_client.INSUFFICIENT_CREDITS_CODE
+            and check.starter_url
+            and check.top_up_url
+        ):
+            return payment.payment_step(check)
+    except (http_client.SpekoAuthError, asyncio.TimeoutError):
+        pass
+    return None
 
 
 def _router_insufficient_credit_next_step() -> str:
@@ -1346,7 +1374,9 @@ async def _synthesize_speech(body: dict[str, Any]) -> ToolResult:
                 # Same next step as the Platform path: a Router refusal used to
                 # reach the model bare, with no hint at how to fix the request.
                 raise tool_error(
-                    exc, next_step=next_step_for_error(exc, path="/v1/synthesize")
+                    exc,
+                    next_step=await _router_credit_offer(exc)
+                    or next_step_for_error(exc, path="/v1/synthesize"),
                 ) from exc
 
     try:
@@ -1885,6 +1915,9 @@ async def transcribe_audio(
                 )
             except http_client.SpekoApiError as exc:
                 if exc.code not in _ROUTER_FALLBACK_CODES:
+                    offer = await _router_credit_offer(exc)
+                    if offer:
+                        raise tool_error(exc, next_step=offer) from exc
                     raise
 
         return await _transcribe_via_platform(
@@ -3021,9 +3054,8 @@ TOP_UP_LINK_PATH = "/v1/billing/top-up-link"
 async def create_top_up_link() -> ToolResult:
     """Get a link to the Speko billing page, to add credit to this workspace.
 
-    The link opens the billing page (sign-in needed), where the user adds credit
-    from $5. Creating the link moves no money. The link works for 7 days. On hosts
-    that show apps, the result is an Add credit button.
+    Eligible workspaces may also receive a link to monthly Starter checkout.
+    Creating a link moves no money. Sign-in may be required.
     """
     try:
         payload = await http_client.call_speko_api("POST", TOP_UP_LINK_PATH, {"purpose": "generic"})
@@ -3036,6 +3068,17 @@ async def create_top_up_link() -> ToolResult:
             f"Speko did not return a usable link. Billing page: {http_client.BILLING_URL} "
             "A workspace owner or admin can add credit there."
         )
+    if "starterUrl" in payload:
+        starter = http_client.safe_top_up_url(payload.pop("starterUrl"))
+        from spekoai_mcp.profiles import current_profile
+
+        if starter and current_profile() in payment.LINK_PROFILES:
+            billing = payload["url"]
+            return result(
+                {"url": billing, "starterUrl": starter},
+                text=payment.starter_offer(starter, billing),
+                summary_only=True,
+            )
     return result(payload, text="Created a top-up link.")
 
 

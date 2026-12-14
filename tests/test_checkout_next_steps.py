@@ -560,7 +560,10 @@ def test_add_credit_copy_describes_the_billing_page_without_vendors() -> None:
         assert "Stripe" not in text
         assert "Apple Pay" not in text
         assert "payment link" not in text.lower()
-        assert "renews" not in text.lower()
+    # Recurrence belongs only to the signed Starter offer, never the default card.
+    assert "renews" not in html.split("<script>")[0].lower()
+    assert "Renews monthly until canceled" in html
+    assert "LINK.test(data.starterUrl)" in html
     assert "Add credit from $5." in html
     for text in (html, apps.TOP_UP_WIDGET_DESCRIPTION, str(apps.TOP_UP_META)):
         # Plans show only where the workspace is offered them: the card promises none.
@@ -623,3 +626,48 @@ async def test_quote_tool_is_served_where_top_up_links_are(
     _use(monkeypatch, profile, "oauth")
     names = {tool.name for tool in await create_server().list_tools()}
     assert ("sessions.phone.quote" in names) is served
+
+
+async def test_starter_offer_and_billing_fallback(
+    monkeypatch: pytest.MonkeyPatch, platform: SimpleNamespace
+) -> None:
+    _use(monkeypatch, "customer", "oauth")
+    starter = TOP_UP_URL.replace("claims", "starter")
+    platform.reply = (200, {"url": TOP_UP_URL, "starterUrl": starter})
+    out = await create_server().call_tool(TOOL, {})
+    assert "Starter for $5/month" in out.content[0].text
+    assert out.content[0].text.index(starter) < out.content[0].text.index(TOP_UP_URL)
+    assert "Add credit" not in out.content[0].text
+    assert out.structured_content["starterUrl"] == starter
+    platform.reply = (
+        402,
+        {
+            "error": "Out of credits",
+            "code": "INSUFFICIENT_CREDITS",
+            "topUpUrl": TOP_UP_URL,
+            "starterUrl": starter,
+        },
+    )
+    with pytest.raises(ToolError) as raised:
+        await create_server().call_tool(
+            "sessions.phone.create", {"body": {"to": "+12015551234", "agentId": "agent_1"}}
+        )
+    assert "Starter for $5/month" in str(raised.value)
+    assert TOP_UP_URL in str(raised.value)
+    assert "Add credit" not in str(raised.value)
+    details = http_client._parse_api_error(
+        httpx.Response(
+            402,
+            json={
+                "error": "Out of credits",
+                "code": "INSUFFICIENT_CREDITS",
+                "topUpUrl": TOP_UP_URL,
+                "starterUrl": starter,
+            },
+        )
+    )
+    assert details.starter_url == starter
+    exc = http_client.SpekoApiError(402, "No credit", top_up_url=TOP_UP_URL, starter_url=starter)
+    assert "Manage billing" in payment.remedy(exc)
+    _use(monkeypatch, "chatgpt", "oauth")
+    assert not payment.remedy(exc)

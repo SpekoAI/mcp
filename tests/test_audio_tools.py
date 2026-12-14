@@ -2602,6 +2602,51 @@ async def test_router_insufficient_credit_says_to_check_the_balance_and_wait(
     assert "trace_id=rreq_abcdefghijklmnopqrstuvwx" in text
 
 
+@pytest.mark.parametrize("tool", ["synthesize", "transcribe"])
+@pytest.mark.parametrize("result", ["starter", "hold", "control", "unavailable"])
+async def test_router_offer_after_platform_confirmation(
+    monkeypatch: pytest.MonkeyPatch, tool: str, result: str
+) -> None:
+    monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, "customer")
+    calls = []
+    starter = "https://platform.speko.ai/v1/public/top-up/tu1.starter.mac"
+    billing = "https://platform.speko.ai/v1/public/top-up/tu1.billing.mac"
+
+    async def check(method: str, path: str) -> dict[str, Any]:
+        calls.append((method, path))
+        if result == "hold":
+            return {}
+        if result == "unavailable":
+            raise http_client.SpekoApiError(503, "Unavailable")
+        raise http_client.SpekoApiError(
+            402,
+            "Exhausted",
+            code="INSUFFICIENT_CREDITS",
+            starter_url=starter if result == "starter" else None,
+            top_up_url=billing,
+        )
+
+    async def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise http_client.SpekoApiError(402, "refused", code="insufficient_credit")
+
+    monkeypatch.setattr(http_client, "call_speko_api", check)
+    if tool == "transcribe":
+        error = await _router_failure(monkeypatch, 402, "insufficient_credit")
+    else:
+        monkeypatch.setattr(http_client, "router_bearer_token", lambda: "sk_live_test")
+        monkeypatch.setattr(http_client, "post_router_speech", refuse)
+        with pytest.raises(ToolError) as raised:
+            await action_tools.synthesize_speech({"text": "hi", "intent": {"language": "en"}})
+        error = raised.value
+    assert calls == [("POST", "/v1/credits/router-credit-check")]
+    if result == "starter":
+        assert starter in str(error) and billing in str(error)
+        assert "$5/month" in str(error)
+    else:
+        assert "Wait a few minutes" in str(error)
+        assert starter not in str(error)
+
+
 async def test_router_provider_error_does_not_say_to_retry_the_same_audio(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

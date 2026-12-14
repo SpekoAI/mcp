@@ -96,6 +96,7 @@ class SpekoApiError(RuntimeError):
         resource_status: str | None = None,
         retryable: bool | None = None,
         top_up_url: str | None = None,
+        starter_url: str | None = None,
     ) -> None:
         super().__init__(f"Speko API returned {status_code}: {message}")
         self.status_code = status_code
@@ -120,6 +121,7 @@ class SpekoApiError(RuntimeError):
         # false` answer still reached the model as "Retry the request".
         self.retryable = retryable
         self.top_up_url = top_up_url
+        self.starter_url = starter_url
         # Set by the tool that made the refused request: how to repeat it
         # unchanged once the user has paid. Appended to every rendering.
         self.retry_step: str | None = None
@@ -330,6 +332,7 @@ class _ApiErrorDetails:
     resource_status: str | None = None
     retryable: bool | None = None
     top_up_url: str | None = None
+    starter_url: str | None = None
 
 
 def _error_details(resp: httpx.Response) -> tuple[str, str | None]:
@@ -409,6 +412,7 @@ def _raise_api_error(resp: httpx.Response) -> NoReturn:
         resource_status=details.resource_status,
         retryable=details.retryable,
         top_up_url=details.top_up_url,
+        starter_url=details.starter_url,
     )
 
 
@@ -451,6 +455,7 @@ def _parse_api_error(resp: httpx.Response) -> _ApiErrorDetails:
             resource_status=_resource_status(payload),
             retryable=_retryable(payload),
             top_up_url=_top_up_url(payload),
+            starter_url=safe_top_up_url(payload.get("starterUrl")),
         )
         hint = _error_hint(payload)
         trace = payload.get("trace_id") or payload.get("traceId")
@@ -473,9 +478,10 @@ def _parse_api_error(resp: httpx.Response) -> _ApiErrorDetails:
         if isinstance(detail, str) and detail:
             message = f"{detail}: {issues}" if issues else detail
             return _with_hint(replace(fields, message=message[:500], trace_id=trace_id), hint)
-        # The link reaches the user only through `top_up_url`, which drops a
-        # rejected or suppressed one; the raw body must not carry it back in.
-        unlinked = {key: value for key, value in payload.items() if key != "topUpUrl"}
+        # Only validated billing links may reach the model, even on this fallback.
+        unlinked = {
+            key: value for key, value in payload.items() if key not in ("topUpUrl", "starterUrl")
+        }
         return _with_hint(
             replace(fields, message=json.dumps(unlinked)[:500], trace_id=trace_id), hint
         )
