@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.72
+
+- `support.ticket.create`: commercial use of generated audio is now answered as included with any plan, matching docs.speko.ai/audio-rights (#4340).
+
 ## 0.2.71
 
 - `support.ticket.create` is not for deleting a workspace the user owns alone: the owner deletes it in dashboard Settings → Workspace (#4335, #4337).
