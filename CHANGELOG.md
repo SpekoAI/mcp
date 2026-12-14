@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.73
+
+- Eligible workspaces can open monthly Starter checkout directly from billing prompts and still access billing settings separately (#4342).
+
 ## 0.2.72
 
 - `support.ticket.create`: commercial use of generated audio is now answered as included with any plan, matching docs.speko.ai/audio-rights (#4340).
