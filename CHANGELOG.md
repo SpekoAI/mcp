@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.2.71
+
+- `support.ticket.create` is not for deleting a workspace the user owns alone: the owner deletes it in dashboard Settings → Workspace (#4335, #4337).
 - `audio.synthesize` still points at `voices.list` when the server words a vendor's voice refusal itself ("refused the requested voice") instead of passing the vendor's text through.
 
 ## 0.2.70
