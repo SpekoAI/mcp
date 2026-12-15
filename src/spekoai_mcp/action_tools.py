@@ -540,6 +540,17 @@ SYNTHESIZE_PROVIDERS_FAILED_NEXT_STEP = (
     "or ['inworld'])."
 )
 
+# Platform's wording for a refused own key ("Your ElevenLabs key was rejected
+# (401)"). A customer rotated three Gateway -> BYOK keys to fix one (2026-12-15).
+BYOK_KEY_REJECTED_MARKER = "key was rejected"
+BYOK_KEY_REJECTED_NEXT_STEP = (
+    "The workspace's own provider key, saved with PUT /v1/providers, was refused by the "
+    "provider. Tell the user to replace it with PUT /v1/providers or remove it with "
+    "DELETE /v1/providers/<provider> (both need an API key with the speko:credentials "
+    "scope). gateway.provider_credentials keys serve the Router only and do not change "
+    "this. Do not retry with the same key."
+)
+
 # The MCP stopped waiting, but Platform took the request and may still finish
 # and bill it. A blind resend bills the same text twice.
 SYNTHESIZE_READ_TIMEOUT_NEXT_STEP = (
@@ -2726,6 +2737,15 @@ def _spending_cap_next_step() -> str:
 def next_step_for_error(exc: Exception, *, path: str) -> str:
     if isinstance(exc, http_client.SpekoAuthError):
         return "Check authentication and retry the Speko MCP request."
+    # Before the status branches: the aggregate answers 422, whose generic step
+    # ("change the request") sent a model to rotate keys on the wrong store.
+    if (
+        isinstance(exc, http_client.SpekoApiError)
+        and exc.code == ALL_PROVIDERS_FAILED_CODE
+        and path in ("/v1/transcribe", "/v1/synthesize")
+        and BYOK_KEY_REJECTED_MARKER in str(exc.message or "")
+    ):
+        return BYOK_KEY_REJECTED_NEXT_STEP
     if isinstance(exc, http_client.SpekoApiError) and exc.status_code == 400:
         if path == "/v1/agents":
             return _create_agent_next_step()

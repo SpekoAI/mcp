@@ -5535,7 +5535,7 @@
     {
       "id": "gateway.provider_credentials.list",
       "version": 1,
-      "description": "List Relay provider credentials for the current workspace without exposing stored key values; only the last four characters, if configured, are shown. `resource_version`, present when configured, is the concurrency token gateway.provider_credentials.replace and .delete require.",
+      "description": "List Relay provider credentials for the current workspace without exposing stored key values; only the last four characters, if configured, are shown. `resource_version`, present when configured, is the concurrency token gateway.provider_credentials.replace and .delete require. These keys serve the Router (Relay) only. Agents, and audio.synthesize or audio.transcribe calls served by the Platform endpoint (always on an OAuth-connected MCP), use the provider keys saved with PUT /v1/providers instead: a \"Your <Provider> key was rejected\" error comes from those, and changing a key here does not fix it.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5672,7 +5672,7 @@
     {
       "id": "gateway.provider_credentials.replace",
       "version": 1,
-      "description": "Create a Relay provider credential, or replace the existing one for that provider. `expected_resource_version` defaults to null, meaning no credential is expected to exist yet; set it to the current resource_version from gateway.provider_credentials.list to replace one that does, and the request is refused if the stored value has moved on since. The submitted `api_key` is never echoed back; only its last four characters appear afterward in gateway.provider_credentials.list.",
+      "description": "Create a Relay provider credential, or replace the existing one for that provider. `expected_resource_version` defaults to null, meaning no credential is expected to exist yet; set it to the current resource_version from gateway.provider_credentials.list to replace one that does, and the request is refused if the stored value has moved on since. The submitted `api_key` is never echoed back; only its last four characters appear afterward in gateway.provider_credentials.list. These keys serve the Router (Relay) only. Agents, and audio.synthesize or audio.transcribe calls served by the Platform endpoint (always on an OAuth-connected MCP), use the provider keys saved with PUT /v1/providers instead: a \"Your <Provider> key was rejected\" error comes from those, and changing a key here does not fix it.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5831,7 +5831,7 @@
     {
       "id": "gateway.provider_credentials.delete",
       "version": 1,
-      "description": "Delete a Relay provider credential. `expected_resource_version` must match the current resource_version from gateway.provider_credentials.list; a stale value is refused rather than deleting blind, so read the credential immediately before deleting rather than reusing an earlier version.",
+      "description": "Delete a Relay provider credential. `expected_resource_version` must match the current resource_version from gateway.provider_credentials.list; a stale value is refused rather than deleting blind, so read the credential immediately before deleting rather than reusing an earlier version. These keys serve the Router (Relay) only. Agents, and audio.synthesize or audio.transcribe calls served by the Platform endpoint (always on an OAuth-connected MCP), use the provider keys saved with PUT /v1/providers instead: a \"Your <Provider> key was rejected\" error comes from those, and changing a key here does not fix it.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

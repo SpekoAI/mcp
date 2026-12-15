@@ -955,6 +955,39 @@ async def test_synthesize_all_providers_failed_says_route_around_not_retry(
         assert "elevenlabs" not in step
 
 
+async def test_synthesize_rejected_own_key_points_at_provider_keys_not_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A customer rotated three keys on Gateway -> BYOK, which synthesize never reads."""
+
+    async def fake_raw(
+        method: str, path: str, *, body: Any = None, timeout: float = 60.0
+    ) -> SpekoRawResponse:
+        raise http_client.SpekoApiError(
+            422,
+            "All providers failed (1 attempted): Your ElevenLabs key was rejected (401). "
+            "Check the key and its credit, then replace it with PUT /v1/providers or remove "
+            "it with DELETE /v1/providers/elevenlabs. Provider keys are saved with PUT "
+            "/v1/providers; a key saved on Gateway → BYOK serves the Router only.",
+            trace_id="req-3",
+            code="ALL_PROVIDERS_FAILED",
+        )
+
+    monkeypatch.setattr(http_client, "router_bearer_token", lambda: None)
+    monkeypatch.setattr(http_client, "call_speko_api_raw", fake_raw)
+
+    with pytest.raises(ToolError) as error:
+        await action_tools.synthesize_speech(
+            {"text": "hola", "voice": "21m00Tcm4TlvDq8ikWAM", "intent": {"language": "es"}}
+        )
+
+    message = str(error.value)
+    assert "Your ElevenLabs key was rejected (401)" in message
+    assert action_tools.BYOK_KEY_REJECTED_NEXT_STEP in message
+    assert action_tools.SYNTHESIZE_PROVIDERS_FAILED_NEXT_STEP not in message
+    assert "gateway.provider_credentials keys serve the Router only" in message
+
+
 # --- expired Speko links ---------------------------------------------------
 
 GCS_EXPIRED_V4 = (
