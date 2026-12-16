@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.74
+
+- Add credit opens the credit form directly. Starter offers explain the commercial license and show benefits for the requested task (#4363).
+
 ## 0.2.73
 
 - Eligible workspaces can open monthly Starter checkout directly from billing prompts and still access billing settings separately (#4342).
