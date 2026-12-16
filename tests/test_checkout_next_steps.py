@@ -495,6 +495,7 @@ async def test_top_up_link_tool_returns_the_link_for_the_button(
     )
     out = await create_server().call_tool(TOOL, {})
     assert platform.paths == ["/v1/billing/top-up-link"]
+    assert json.loads(platform.bodies[0]) == {"purpose": "generic", "addCredits": True}
     assert out.structured_content["url"] == TOP_UP_URL
     assert TOP_UP_URL in out.content[0].text
 
@@ -636,8 +637,9 @@ async def test_starter_offer_and_billing_fallback(
     platform.reply = (200, {"url": TOP_UP_URL, "starterUrl": starter})
     out = await create_server().call_tool(TOOL, {})
     assert "Starter for $5/month" in out.content[0].text
+    assert "commercial license for generated audio" in out.content[0].text
+    assert "Add credit or manage billing" in out.content[0].text
     assert out.content[0].text.index(starter) < out.content[0].text.index(TOP_UP_URL)
-    assert "Add credit" not in out.content[0].text
     assert out.structured_content["starterUrl"] == starter
     platform.reply = (
         402,
@@ -653,6 +655,7 @@ async def test_starter_offer_and_billing_fallback(
             "sessions.phone.create", {"body": {"to": "+12015551234", "agentId": "agent_1"}}
         )
     assert "Starter for $5/month" in str(raised.value)
+    assert "one standard phone number" in str(raised.value)
     assert TOP_UP_URL in str(raised.value)
     assert "Add credit" not in str(raised.value)
     details = http_client._parse_api_error(

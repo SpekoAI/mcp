@@ -185,11 +185,27 @@ def cause(exc: http_client.SpekoApiError) -> str:
     return _CAUSES.get(code, "")
 
 
-def starter_offer(starter_url: str, billing_url: str) -> str:
+def starter_offer(
+    starter_url: str, billing_url: str, *, path: str = "", add_credits: bool = False
+) -> str:
+    billing_label = (
+        "Add credit or manage billing" if add_credits else "Manage billing and compare plans"
+    )
+    # Only fixed descriptions reach the assistant. Never echo a URL or a request body.
+    benefit = {
+        "/v1/synthesize": "Use Starter credit for narration and premium voices.",
+        "/v1/transcribe": "Use Starter credit for transcription.",
+        "/v1/credits/router-credit-check": "Use Starter credit for speech and transcription.",
+        "/v1/sessions/phone": "Starter includes one standard phone number and agent call credit.",
+        "/v1/agents": "Starter includes one standard phone number and agent call credit.",
+    }.get(path, "Use Starter across voices, phone agents and the API.")
     return (
+        f"{benefit} "
         f"[Subscribe to Starter for $5/month]({starter_url}) "
-        "Includes $5 in shared monthly credits. Renews monthly until canceled. "
-        f"Sign in if needed. Checkout link valid for one hour. [Manage billing]({billing_url})"
+        "Includes a commercial license for generated audio and $5 in shared usage credits "
+        "each month. Renews monthly until canceled. "
+        "Sign in if needed. Checkout link valid for one hour. "
+        f"[{billing_label}]({billing_url})"
     )
 
 
@@ -198,7 +214,8 @@ def remedy(exc: http_client.SpekoApiError) -> str:
     from spekoai_mcp.profiles import current_profile
 
     if exc.starter_url and exc.top_up_url and current_profile() in LINK_PROFILES:
-        return f"{starter_offer(exc.starter_url, exc.top_up_url)} {_AFTER_PAYMENT}"
+        offer = starter_offer(exc.starter_url, exc.top_up_url, path=exc.starter_path)
+        return f"{offer} {_AFTER_PAYMENT}"
     return how_to_pay(exc.top_up_url)
 
 

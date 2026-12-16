@@ -99,7 +99,7 @@
         </p>
         <div class="actions">
           <button type="button" id="open">Add credit</button>
-          <button type="button" id="manage" hidden>Manage billing</button>
+          <button type="button" id="manage" hidden>Add credit or manage billing</button>
         </div>
         <p class="link" id="link"></p>
       </div>
@@ -160,7 +160,7 @@
           url = starter ? data.starterUrl : candidate;
           document.getElementById("title").textContent = starter ? "Starter · $5/month" : "Add credit to your Speko workspace";
           document.getElementById("description").textContent = starter
-            ? "$5 in shared monthly credits. Renews monthly until canceled. Sign in if needed."
+            ? "Includes a commercial license for generated audio and $5 in usage credits each month. Renews monthly until canceled. Sign in if needed."
             : "Opens your Speko billing page (sign-in needed). Add credit from $5.";
           document.getElementById("open").textContent = starter ? "Subscribe to Starter" : "Add credit";
           document.getElementById("manage").hidden = !starter;

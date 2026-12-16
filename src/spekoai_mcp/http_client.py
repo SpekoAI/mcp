@@ -97,6 +97,7 @@ class SpekoApiError(RuntimeError):
         retryable: bool | None = None,
         top_up_url: str | None = None,
         starter_url: str | None = None,
+        starter_path: str = "",
     ) -> None:
         super().__init__(f"Speko API returned {status_code}: {message}")
         self.status_code = status_code
@@ -122,6 +123,7 @@ class SpekoApiError(RuntimeError):
         self.retryable = retryable
         self.top_up_url = top_up_url
         self.starter_url = starter_url
+        self.starter_path = starter_path
         # Set by the tool that made the refused request: how to repeat it
         # unchanged once the user has paid. Appended to every rendering.
         self.retry_step: str | None = None
@@ -403,9 +405,17 @@ def safe_top_up_url(url: object) -> str | None:
 def _raise_api_error(resp: httpx.Response) -> NoReturn:
     """Raise the ``SpekoApiError`` for a Platform ``>= 400`` response."""
     details = _parse_api_error(resp)
+    starter_path = ""
+    if details.starter_url:
+        try:
+            starter_path = resp.request.url.path
+        except RuntimeError:
+            # Synthetic responses can omit their request.
+            pass
     raise SpekoApiError(
         resp.status_code,
         details.message,
+        starter_path=starter_path,
         trace_id=details.trace_id,
         code=details.code,
         balance_usd=details.balance_usd,

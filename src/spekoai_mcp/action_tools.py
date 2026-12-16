@@ -3078,7 +3078,9 @@ async def create_top_up_link() -> ToolResult:
     Creating a link moves no money. Sign-in may be required.
     """
     try:
-        payload = await http_client.call_speko_api("POST", TOP_UP_LINK_PATH, {"purpose": "generic"})
+        payload = await http_client.call_speko_api(
+            "POST", TOP_UP_LINK_PATH, {"purpose": "generic", "addCredits": True}
+        )
     except (http_client.SpekoApiError, http_client.SpekoAuthError) as exc:
         raise tool_error(exc, next_step=next_step_for_error(exc, path=TOP_UP_LINK_PATH)) from exc
     # The same allow-list as a link inside a refusal: never put an arbitrary
@@ -3096,7 +3098,7 @@ async def create_top_up_link() -> ToolResult:
             billing = payload["url"]
             return result(
                 {"url": billing, "starterUrl": starter},
-                text=payment.starter_offer(starter, billing),
+                text=payment.starter_offer(starter, billing, add_credits=True),
                 summary_only=True,
             )
     return result(payload, text="Created a top-up link.")
