@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.75
+
+- A fresh link to a synthesized clip (audio.synthesis.get) now plays in the same audio player as the first answer and shows the clip length and sample rate (#4367).
+
 ## 0.2.74
 
 - Add credit opens the credit form directly. Starter offers explain the commercial license and show benefits for the requested task (#4363).
