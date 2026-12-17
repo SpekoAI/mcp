@@ -80,6 +80,11 @@ def _tool_view_meta(uri: str, *, invoking: str, invoked: str) -> dict[str, Any]:
 AUDIO_PLAYER_META = _tool_view_meta(
     AUDIO_PLAYER_URI, invoking="Synthesizing speech…", invoked="Synthesized speech"
 )
+# audio.synthesis.get renders the same player over a stored clip; it
+# synthesizes nothing, so its status text says so.
+SYNTHESIS_LINK_PLAYER_META = _tool_view_meta(
+    AUDIO_PLAYER_URI, invoking="Fetching the stored audio…", invoked="Fetched the stored audio"
+)
 
 # The billing card opens only signed Speko URLs through the host. Variant B
 # can supply a Starter invitation beside the ordinary workspace billing link.

@@ -399,45 +399,45 @@ async def test_synthesis_get_gives_claude_code_hosts_the_stored_clip(
 ) -> None:
     fetched = _stored_link(monkeypatch)
     baseline = await action_tools.get_synthesis_link(SYNTHESIS_ID)
-    assert fetched == []
     identify(anthropic_client=anthropic_client, client_info_name=client_info_name)
 
     out = await action_tools.get_synthesis_link(SYNTHESIS_ID)
 
-    assert fetched == [SIGNED_URL]
+    # One read per call: the block reuses the clip the player gets.
+    assert fetched == [SIGNED_URL, SIGNED_URL]
     assert [block.type for block in out.content] == ["text", "audio"]
     assert out.content[1].mime_type == "audio/wav"
     assert base64.b64decode(out.content[1].data) == WAV
     # The link result itself is the one every client gets.
     assert out.content[0] == baseline.content[0]
     assert out.structured_content == baseline.structured_content
-    assert "audio_base64" not in out.structured_content
+    assert base64.b64decode(out.structured_content["audio_base64"]) == WAV
 
 
 @pytest.mark.parametrize(
     ("anthropic_client", "client_info_name"),
     [("ClaudeAI", None), ("ClaudeAI", "claude-code"), ("", "openai-mcp"), ("", None)],
 )
-async def test_synthesis_get_is_unchanged_and_reads_nothing_for_other_clients(
+async def test_synthesis_get_gives_other_clients_the_player_audio_and_no_block(
     monkeypatch: pytest.MonkeyPatch,
     identify: Identify,
     anthropic_client: str,
     client_info_name: str | None,
 ) -> None:
-    fetched = _stored_link(monkeypatch)
+    _ = _stored_link(monkeypatch)
     baseline = await action_tools.get_synthesis_link(SYNTHESIS_ID)
     identify(anthropic_client=anthropic_client, client_info_name=client_info_name)
 
     out = await action_tools.get_synthesis_link(SYNTHESIS_ID)
 
-    assert fetched == []
+    assert [block.type for block in out.content] == ["text"]
+    assert base64.b64decode(out.structured_content["audio_base64"]) == WAV
     assert out.to_mcp_result() == baseline.to_mcp_result()
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"sizeBytes": MAX_AUDIO_BLOCK_BYTES + 1},
         {"sizeBytes": None},
         {"sizeBytes": 0},
         {"contentType": None},
@@ -449,14 +449,29 @@ async def test_synthesis_get_is_unchanged_and_reads_nothing_for_other_clients(
 async def test_synthesis_get_keeps_the_link_alone_when_the_clip_cannot_be_attached(
     monkeypatch: pytest.MonkeyPatch, identify: Identify, overrides: dict[str, Any]
 ) -> None:
-    fetched = _stored_link(monkeypatch, **overrides)
+    _ = _stored_link(monkeypatch, **overrides)
+    baseline = await action_tools.get_synthesis_link(SYNTHESIS_ID)
+    identify(anthropic_client="Cowork")
+
+    out = await action_tools.get_synthesis_link(SYNTHESIS_ID)
+
+    assert [block.type for block in out.content] == ["text"]
+    assert out.to_mcp_result() == baseline.to_mcp_result()
+
+
+async def test_synthesis_get_says_why_a_clip_over_the_cap_is_not_attached(
+    monkeypatch: pytest.MonkeyPatch, identify: Identify
+) -> None:
+    fetched = _stored_link(monkeypatch, sizeBytes=MAX_AUDIO_BLOCK_BYTES + 1)
     baseline = await action_tools.get_synthesis_link(SYNTHESIS_ID)
     identify(anthropic_client="Cowork")
 
     out = await action_tools.get_synthesis_link(SYNTHESIS_ID)
 
     assert fetched == []
-    assert out.to_mcp_result() == baseline.to_mcp_result()
+    assert [block.type for block in out.content] == ["text"]
+    assert out.content[0].text == f"{baseline.content[0].text}\n{AUDIO_BLOCK_TOO_LARGE_TEXT}"
+    assert out.structured_content == baseline.structured_content
 
 
 @pytest.mark.parametrize("audio", [None, b"", b"\x00" * (MAX_AUDIO_BLOCK_BYTES + 1)])
@@ -469,7 +484,8 @@ async def test_synthesis_get_keeps_the_link_alone_when_the_read_fails_or_is_too_
 
     out = await action_tools.get_synthesis_link(SYNTHESIS_ID)
 
-    assert fetched == [SIGNED_URL]
+    assert fetched == [SIGNED_URL, SIGNED_URL]
+    assert [block.type for block in out.content] == ["text"]
     assert out.to_mcp_result() == baseline.to_mcp_result()
 
 

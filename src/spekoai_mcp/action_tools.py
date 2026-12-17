@@ -35,14 +35,14 @@ from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
 from spekoai_mcp import http_client, payment
-from spekoai_mcp.apps import AUDIO_PLAYER_APP, AUDIO_PLAYER_META, TOP_UP_APP, TOP_UP_META
-from spekoai_mcp.audio_block import (
-    MAX_AUDIO_BLOCK_BYTES,
-    audio_block_mime_type,
-    client_takes_audio_block,
-    with_audio_block,
-    with_stored_audio_block,
+from spekoai_mcp.apps import (
+    AUDIO_PLAYER_APP,
+    AUDIO_PLAYER_META,
+    SYNTHESIS_LINK_PLAYER_META,
+    TOP_UP_APP,
+    TOP_UP_META,
 )
+from spekoai_mcp.audio_block import with_audio_block
 from spekoai_mcp.phone_prompt_advice import advise
 from spekoai_mcp.profiles import (
     CHATGPT_PROFILE,
@@ -1013,6 +1013,9 @@ READ_ONLY_ACTION_TOOL_NAMES = {
 # the tool's text block, so binding one is additive.
 APP_CONFIG_BY_FUNCTION: dict[str, AppConfig] = {
     "synthesize_speech": AUDIO_PLAYER_APP,
+    # A refreshed link plays in the same player (tkt_f3aea6b394f24a18: ChatGPT
+    # showed only a text link on every refresh).
+    "get_synthesis_link": AUDIO_PLAYER_APP,
     "create_top_up_link": TOP_UP_APP,
 }
 
@@ -1020,6 +1023,7 @@ APP_CONFIG_BY_FUNCTION: dict[str, AppConfig] = {
 # key rather than the standard one.
 APP_META_BY_FUNCTION: dict[str, dict[str, Any]] = {
     "synthesize_speech": AUDIO_PLAYER_META,
+    "get_synthesis_link": SYNTHESIS_LINK_PLAYER_META,
     "create_top_up_link": TOP_UP_META,
 }
 
@@ -1654,29 +1658,48 @@ async def get_synthesis_link(
     again.
     """
     link = await _fresh_synthesis_link(synthesis_id)
-    payload = {
+    payload: dict[str, Any] = {
         "synthesis_id": synthesis_id,
         "url": link["url"],
         "expires_at": link.get("expiresAt"),
         "content_type": link.get("contentType"),
         "size_bytes": link.get("sizeBytes"),
     }
-    expires = f" until {payload['expires_at']}" if payload["expires_at"] else ""
-    out = result(payload, text=f"Download link (valid{expires}): {payload['url']}")
-    # A Claude Code host whose sandbox cannot reach the link's host gets the
-    # stored clip as a file; no other client costs the read.
+    sample_rate = link.get("sampleRate")
+    if isinstance(sample_rate, int):
+        payload["sample_rate"] = sample_rate
+    duration = link.get("durationSeconds")
+    if isinstance(duration, int | float):
+        payload["duration_seconds"] = duration
+
+    # The same inline audio audio.synthesize gives, so the bundled player plays
+    # a refreshed clip too (tkt_f3aea6b394f24a18); a Claude Code host also gets
+    # it as an audio block below.
     size = payload["size_bytes"]
-    if (
-        client_takes_audio_block()
-        and audio_block_mime_type(payload["content_type"]) is not None
-        and isinstance(size, int)
-        and 0 < size <= MAX_AUDIO_BLOCK_BYTES
+    audio = (
+        await _download_synthesized_audio(payload["url"])
+        if isinstance(size, int)
+        and 0 < size <= _INLINE_AUDIO_MAX_BYTES
         and payload["url"].startswith("https://")
-    ):
-        audio = await _download_synthesized_audio(payload["url"])
-        if audio:
-            out = with_stored_audio_block(out, audio, payload["content_type"])
-    return out
+        else None
+    )
+    if audio:
+        payload["audio_base64"] = base64.b64encode(audio).decode("ascii")
+
+    if isinstance(duration, int | float):
+        length = f"{duration:.1f} s of "
+    elif isinstance(size, int) and size > 0:
+        length = f"{size} bytes of "
+    else:
+        length = ""
+    expires = f" until {payload['expires_at']}" if payload["expires_at"] else ""
+    text = (
+        f"Stored {length}{payload['content_type'] or 'audio'} (synthesis_id '{synthesis_id}').\n"
+        f"Download link (valid{expires}): {payload['url']}"
+    )
+    return with_audio_block(
+        result(payload, text=text, summary_only=True), tool="audio.synthesis.get"
+    )
 
 
 async def _fresh_synthesis_link(synthesis_id: str) -> dict[str, Any]:

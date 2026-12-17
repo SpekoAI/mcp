@@ -28,6 +28,7 @@ from fastmcp.exceptions import NotFoundError, ToolError
 import spekoai_mcp.action_tools as action_tools
 import spekoai_mcp.http_client as http_client
 from spekoai_mcp.action_manifest import action_entries
+from spekoai_mcp.apps import AUDIO_PLAYER_URI, OPENAI_TEMPLATE_META_KEY
 from spekoai_mcp.http_client import SpekoRawResponse
 from spekoai_mcp.profiles import (
     CONNECTOR_EXCLUDED_TOOL_NAMES,
@@ -578,7 +579,12 @@ async def test_synthesis_get_re_signs_without_synthesizing_again(
             "sizeBytes": 48_044,
         }
 
+    async def fake_download(url: str) -> bytes:
+        assert url == SIGNED_URL
+        return b"RIFF-clip"
+
     monkeypatch.setattr(http_client, "call_speko_api", fake_api)
+    monkeypatch.setattr(action_tools, "_download_synthesized_audio", fake_download)
 
     out = await action_tools.get_synthesis_link(synthesis_id)
 
@@ -589,8 +595,48 @@ async def test_synthesis_get_re_signs_without_synthesizing_again(
         "expires_at": "2026-11-09T12:15:00.000Z",
         "content_type": "audio/wav",
         "size_bytes": 48_044,
+        # Every client, not only Claude Code: the bundled player reads it.
+        "audio_base64": base64.b64encode(b"RIFF-clip").decode("ascii"),
     }
     assert SIGNED_URL in out.content[0].text
+    assert "audio_base64" not in out.content[0].text
+
+
+async def test_synthesis_get_renders_in_the_audio_player() -> None:
+    """tkt_f3aea6b394f24a18: a refreshed link showed only text, no player."""
+    mcp = create_server()
+    tools = {tool.name: tool for tool in await mcp.list_tools()}
+    meta = tools["audio.synthesis.get"].meta or {}
+    assert (meta.get("ui") or {}).get("resourceUri") == AUDIO_PLAYER_URI
+    assert meta.get(OPENAI_TEMPLATE_META_KEY) == AUDIO_PLAYER_URI
+
+
+async def test_synthesis_get_passes_the_clip_length_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unreachable(url: str) -> bytes:
+        raise AssertionError("a clip over the cap must not be downloaded")
+
+    async def fake_api(method: str, path: str, body: Any = None) -> dict[str, Any]:
+        return {
+            "url": SIGNED_URL,
+            "expiresAt": "2026-11-09T12:15:00.000Z",
+            "contentType": "audio/wav",
+            "sizeBytes": 10**9,
+            "sampleRate": 24_000,
+            "durationSeconds": 31.6,
+        }
+
+    monkeypatch.setattr(http_client, "call_speko_api", fake_api)
+    monkeypatch.setattr(action_tools, "_download_synthesized_audio", unreachable)
+
+    out = await action_tools.get_synthesis_link("0b6f3c1e-9a52-4c1d-8e2f-3a4b5c6d7e8f")
+
+    assert out.structured_content["sample_rate"] == 24_000
+    assert out.structured_content["duration_seconds"] == 31.6
+    # Above the inline cap the link alone carries the clip.
+    assert "audio_base64" not in out.structured_content
+    assert "31.6 s" in out.content[0].text
 
 
 async def test_synthesis_get_says_synthesize_again_once_the_audio_is_gone(

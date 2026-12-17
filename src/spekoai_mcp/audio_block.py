@@ -26,7 +26,6 @@ twice, an 18.6 MB response). So the size of the clip decides what is sent:
 
 from __future__ import annotations
 
-import base64
 import logging
 
 from fastmcp.tools import ToolResult
@@ -78,8 +77,10 @@ def audio_block_mime_type(content_type: object) -> str | None:
     return mime_type
 
 
-def with_audio_block(result: ToolResult) -> ToolResult:
+def with_audio_block(result: ToolResult, *, tool: str = "audio.synthesize") -> ToolResult:
     """Return an `audio.synthesize` ``result`` with its clip as an `audio` block.
+
+    `audio.synthesis.get` passes its own ``tool`` name for the log line.
 
     Only for Claude Code hosts. A clip too large to send twice loses
     `audio_base64`; a clip too large to attach gets a line saying so.
@@ -111,32 +112,10 @@ def with_audio_block(result: ToolResult) -> ToolResult:
                 return result
             payload = {key: value for key, value in payload.items() if key != "audio_base64"}
         return _with_block(
-            result, data, mime_type, structured_content=payload, size=size, tool="audio.synthesize"
+            result, data, mime_type, structured_content=payload, size=size, tool=tool
         )
     except Exception:
         # The block is an extra copy of the clip; it must never fail a synthesis.
-        return result
-
-
-def with_stored_audio_block(result: ToolResult, audio: bytes, content_type: object) -> ToolResult:
-    """Return an `audio.synthesis.get` ``result`` with the stored clip as an `audio` block.
-
-    The caller checks `client_takes_audio_block()` before it reads the clip, so
-    no other client costs a download. `structuredContent` stays as it is.
-    """
-    try:
-        mime_type = audio_block_mime_type(content_type)
-        if mime_type is None or not 0 < len(audio) <= MAX_AUDIO_BLOCK_BYTES:
-            return result
-        return _with_block(
-            result,
-            base64.b64encode(audio).decode("ascii"),
-            mime_type,
-            structured_content=result.structured_content,
-            size=len(audio),
-            tool="audio.synthesis.get",
-        )
-    except Exception:
         return result
 
 
