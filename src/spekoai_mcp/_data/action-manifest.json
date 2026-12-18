@@ -2028,6 +2028,29 @@
                   "multiOrgCreation": {
                     "$ref": "#/$defs/__schema0"
                   },
+                  "chatPlatform": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "access": {
+                        "type": "string",
+                        "enum": [
+                          "enabled",
+                          "history_only"
+                        ]
+                      },
+                      "autoContacts": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "enabled",
+                      "access"
+                    ],
+                    "additionalProperties": false
+                  },
                   "agentsByok": {
                     "default": {
                       "enabled": false
