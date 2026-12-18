@@ -215,6 +215,31 @@ def test_out_of_credit_message_on_the_customer_host(monkeypatch: pytest.MonkeyPa
     _assert_no_script(text)
 
 
+def test_positive_balance_refusal_relays_the_server_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A call can be refused at a positive balance: calls in progress hold
+    # credit. "Out of credit" next to $3.00 would contradict itself.
+    _use(monkeypatch, "customer", "oauth")
+    exc = http_client.SpekoApiError(
+        402,
+        "Insufficient credit balance for this call. Calls cost $0.09/min; the remaining "
+        "balance covers 12 s and a call needs at least 30 s. Calls in progress hold $2.80 of it.",
+        trace_id="req_402",
+        code="INSUFFICIENT_CREDITS",
+        balance_usd=3.0,
+        top_up_url=TOP_UP_URL,
+    )
+    text = http_client.credit_exhausted_message(exc)
+    assert text.startswith(
+        "This Speko workspace has a balance of $3.00, but it does not cover this request"
+    )
+    assert "out of credit" not in text
+    assert "Calls in progress hold $2.80 of it." in text
+    assert TOP_UP_URL in text
+    assert text.endswith("trace_id=req_402")
+
+
 @pytest.mark.parametrize(("profile", "auth_method", "linkable", "tool"), SURFACES)
 def test_spending_cap_step_never_points_at_the_billing_page(
     monkeypatch: pytest.MonkeyPatch,

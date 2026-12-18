@@ -940,6 +940,10 @@ async def post_router_speech(
     )
 
 
+# The server's refusal text is relayed for a positive-balance refusal; bound it.
+_SERVER_REASON_MAX_CHARS = 400
+
+
 def credit_exhausted_message(exc: SpekoApiError) -> str:
     message = _credit_exhausted_message(exc)
     return f"{message} {exc.retry_step}" if exc.retry_step else message
@@ -963,6 +967,20 @@ def _credit_exhausted_message(exc: SpekoApiError) -> str:
             f"The Speko API refused the request with 402 {INSUFFICIENT_CREDITS_CODE}. "
             f"{plan_cause(exc)} trace_id={trace_id}"
         )
+    if exc.balance_usd is not None and exc.balance_usd > 0:
+        # A positive balance can still be refused: a call needs enough credit
+        # left after the holds of calls in progress for a minimum length. The
+        # server's message says how much is left and what is held; "out of
+        # credit" next to a positive balance reads as a contradiction.
+        cause = (
+            f"This Speko workspace has a balance of ${exc.balance_usd:.2f}, but it does not "
+            f"cover this request, so the Speko API refused it with 402 "
+            f"{INSUFFICIENT_CREDITS_CODE}."
+        )
+        reason = exc.message.strip()[:_SERVER_REASON_MAX_CHARS]
+        if reason:
+            cause = f"{cause} The API said: {reason}"
+        return f"{cause} {remedy(exc)} trace_id={trace_id}"
     balance = ""
     if exc.balance_usd is not None:
         balance = f" (balance ${exc.balance_usd:.2f})"

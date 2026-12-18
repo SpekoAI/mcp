@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An `INSUFFICIENT_CREDITS` refusal at a positive balance no longer says the workspace is out of credit. It gives the balance and relays the API's reason, for example the credit that calls in progress hold.
+
 ## 0.2.75
 
 - A fresh link to a synthesized clip (audio.synthesis.get) now plays in the same audio player as the first answer and shows the clip length and sample rate (#4367).
