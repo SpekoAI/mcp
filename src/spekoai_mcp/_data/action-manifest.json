@@ -7546,6 +7546,11 @@
                         "textGate": {
                           "type": "boolean"
                         },
+                        "partialAnswerHoldMs": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "recordCallerKeypad": {
                           "type": "boolean"
                         },
@@ -8488,6 +8493,11 @@
                       },
                       "textGate": {
                         "type": "boolean"
+                      },
+                      "partialAnswerHoldMs": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       },
                       "recordCallerKeypad": {
                         "type": "boolean"
@@ -9621,6 +9631,11 @@
                           },
                           "textGate": {
                             "type": "boolean"
+                          },
+                          "partialAnswerHoldMs": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
                           },
                           "recordCallerKeypad": {
                             "type": "boolean"
