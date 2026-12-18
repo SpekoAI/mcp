@@ -129,7 +129,14 @@ def _profile_descriptions(profile: str | None) -> dict[str, str]:
             f"case. Each result carries `use_with` ({{provider, model, voice}}): {use_with}. "
             "Results are paginated; follow `next_cursor`. A search by `name`, `accent` or "
             "`language` can also return `library`: ElevenLabs Voice Library voices Speko "
-            "has not measured, each with its own `use_with`, usable by voice id."
+            "has not measured, each with its own `use_with`, usable by voice id. "
+            "Prices differ 10x or more between voices: estimate a job from the chosen "
+            "voice's own `price` (a list price before markup; `per_min_usd` assumes about "
+            "900 characters a minute), never from another voice's price or the call "
+            "price. `styles` are catalog labels that nobody checked by "
+            "listening; `quality` is measured (pace is `quality.words_per_minute`). A "
+            "`library` voice's `description` is about that voice only. Describe a voice "
+            "only from these fields, and say which ones are labels."
         ),
         "list_models": (
             "List the STT/LLM/TTS/S2S provider and model catalog. Each entry's `id` "

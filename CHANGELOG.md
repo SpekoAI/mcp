@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `voices.search` reads each voice's own `price` (served by the platform on every voice row), and its description tells the model to estimate a job from the chosen voice's own price and to describe a voice only from the returned fields, naming `styles` as unchecked labels.
 - An `INSUFFICIENT_CREDITS` refusal at a positive balance no longer says the workspace is out of credit. It gives the balance and relays the API's reason, for example the credit that calls in progress hold.
 
 ## 0.2.75

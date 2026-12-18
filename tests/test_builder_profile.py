@@ -335,3 +335,14 @@ async def test_list_models_says_which_pins_managed_keys_can_use(
     _force_deployment_profile(monkeypatch, "builder")
     tool = next(t for t in await create_server().list_tools() if t.name == "models.list")
     assert "`priced`" in (tool.description or "")
+
+
+async def test_search_voices_description_says_how_to_price_and_describe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _force_deployment_profile(monkeypatch, "builder")
+    tool = await create_server().get_tool("voices.search")
+    description = tool.description or ""
+    assert "voice's own `price`" in description
+    assert "never from another voice's price" in description
+    assert "nobody checked by" in description
