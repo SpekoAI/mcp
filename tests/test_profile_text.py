@@ -155,7 +155,7 @@ async def test_default_phone_description_keeps_its_prices(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     text = (await _served_text(monkeypatch, None))["sessions.phone.create"]
-    assert "Calls cost $0.09/min plus telephony." in text
+    assert "Phone calls cost $0.09/min plus telephony; narration is priced per voice." in text
     assert "savedHandoffNumber" in text
 
 

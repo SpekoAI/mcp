@@ -231,7 +231,9 @@ async def test_a_router_clip_too_large_to_send_twice_keeps_the_result_it_had(
     pcm = b"\x01\x00" * (_MAX_TWO_COPY_BYTES // 2 + 1000)
 
     async def fake_router(payload: dict[str, Any], *, token: str) -> Any:
-        return SimpleNamespace(content=pcm, provider="cartesia", model="sonic-3")
+        return SimpleNamespace(
+            content=pcm, provider="cartesia", model="sonic-3", usage_characters=None
+        )
 
     monkeypatch.setattr(http_client, "router_bearer_token", lambda: "sk_test")
     monkeypatch.setattr(http_client, "post_router_speech", fake_router)
@@ -268,7 +270,9 @@ async def test_the_router_path_gets_the_block(
     monkeypatch: pytest.MonkeyPatch, identify: Identify
 ) -> None:
     async def fake_router(payload: dict[str, Any], *, token: str) -> Any:
-        return SimpleNamespace(content=PCM, provider="cartesia", model="sonic-3")
+        return SimpleNamespace(
+            content=PCM, provider="cartesia", model="sonic-3", usage_characters=None
+        )
 
     monkeypatch.setattr(http_client, "router_bearer_token", lambda: "sk_test")
     monkeypatch.setattr(http_client, "post_router_speech", fake_router)

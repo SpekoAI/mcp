@@ -12,15 +12,17 @@ from __future__ import annotations
 import asyncio
 import base64
 import copy
+import inspect
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import socket
 import struct
 import typing
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import wraps
 from typing import Annotated, Any, Literal
@@ -1291,16 +1293,14 @@ def phone_session_doc(profile: str | None) -> str:
         if _serves("sessions.phone.quote", profile)
         else "ask once"
     )
-    confirm_end = (
-        "; sessions.get confirms that it ended" if _serves("sessions.get", profile) else ""
-    )
+    confirm_end = "; sessions.get confirms it ended" if _serves("sessions.get", profile) else ""
     hang_up = (
         f" Use sessions.end to hang up{confirm_end}." if _serves("sessions.end", profile) else ""
     )
     pricing = (
         "Free credit covers US and Canada calls and one free 2-minute call to the user's "
         "own mobile abroad; other countries need one top-up from $5, then stay unlocked. "
-        "Calls cost $0.09/min plus telephony."
+        "Phone calls cost $0.09/min plus telephony; narration is priced per voice."
         if prices
         else "Calls to some countries are not available on every workspace's balance or "
         "plan; such a call is refused before dialing and nothing is charged."
@@ -1316,17 +1316,17 @@ def phone_session_doc(profile: str | None) -> str:
         "number to bring the user in on if the other side asks for the account holder: "
         f"{handoff_source}. Pass it as body.handoff.to (calls without agentId only). If the "
         "user declines, call without it. Don't ask for other calls.\n\n"
-        "Use maxDurationSeconds to set a hard call limit. ChatGPT and connector calls "
-        "default to five minutes, or 30 with handoff; a phone-queue call needs 1800-3600 "
+        "maxDurationSeconds sets a hard call limit. ChatGPT and connector calls "
+        "default to 5 minutes, or 30 with handoff; a phone-queue call needs 1800-3600 "
         f"(a shared caller ID stops at 10).{hang_up}\n\n"
         f"{pricing}\n\n"
         "A rejected call returns a code: AGENT_NOT_FOUND, PHONE_NUMBER_KYB_ACCESS_SUSPENDED "
-        f"(compliance review pending, retry will not help{kyb}), "
+        f"(compliance review pending; do not retry{kyb}), "
         "PHONE_NUMBER_PROVISIONING_CREDITS_REQUIRED / _PENDING / _FAILED, "
         "PHONE_NUMBER_CARD_REQUIRED, DESTINATION_REQUIRES_CARD, INSUFFICIENT_CREDITS. A 403 "
         "PHONE_NUMBER_SCOPE_REQUIRED needs a full reconnect (a token refresh cannot add "
         "it); PHONE_NUMBER_CONSENT_REQUIRED needs the workspace to accept the "
-        "phone-use consent screen, no reconnect. A 2xx does not mean the call was answered: "
+        "phone consent screen, no reconnect. A 2xx is not an answered call: "
         "no-answer, voicemail and carrier rejection show later in "
         "calls.get or sessions.transcript.get.\n\n"
         "Omit body.voice unless it came from this agent's configuration: an unknown "
@@ -1335,12 +1335,27 @@ def phone_session_doc(profile: str | None) -> str:
     )
 
 
+# Results carry what the request cost (see `_usage_fields`). The description
+# says so only where the surface may name a dollar amount; elsewhere the
+# docstring stays the description, byte for byte.
+_COST_NOTE = "The result gives `cost_usd` and `balance_after_usd` when the server reports them."
+
+
+def _with_cost_note(tool: Callable[..., Any], profile: str | None) -> str | None:
+    if profile in payment.NO_PRICING_PROFILES:
+        return None
+    return f"{inspect.cleandoc(tool.__doc__ or '')}\n\n{_COST_NOTE}"
+
+
 def profile_tool_texts(profile: str | None) -> dict[str, tuple[str | None, dict[str, str]]]:
     """Description and parameter text per tool function for ``profile``."""
     return {
-        "synthesize_speech": (None, {"body": synthesize_body_doc(profile)}),
+        "synthesize_speech": (
+            _with_cost_note(synthesize_speech, profile),
+            {"body": synthesize_body_doc(profile)},
+        ),
         "transcribe_audio": (
-            None,
+            _with_cost_note(transcribe_audio, profile),
             {
                 "audio_url": transcribe_audio_url_doc(profile),
                 "synthesis_id": transcribe_synthesis_id_doc(profile),
@@ -1509,6 +1524,7 @@ async def _synthesize_via_router(request_payload: dict[str, Any], *, token: str)
         sample_rate=sample_rate,
         provider=response.provider,
         model=response.model,
+        billed_characters=response.usage_characters,
     )
 
 
@@ -1590,6 +1606,8 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
     for key in ("provider", "model"):
         if link.get(key):
             payload[key] = link[key]
+    usage = _usage_fields(link.get("usage"))
+    payload.update(usage)
 
     # The bundled player (and hosts that save the payload) read `audio_base64`;
     # a text-only host gets nothing from it and relies on the URL in the text.
@@ -1634,6 +1652,7 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
     text = (
         f"Synthesized {length} of {content_type}{f' ({route})' if route else ''}.\n"
         f"Download link (valid{expires}): {url}\n"
+        f"{_usage_line(usage)}"
         f"{transcribe_step}{relink_step}"
     )
     return result(payload, text=text, summary_only=True)
@@ -1752,6 +1771,7 @@ def _synthesis_result(
     sample_rate: Any,
     provider: str | None = None,
     model: str | None = None,
+    billed_characters: int | None = None,
 ) -> ToolResult:
     payload: dict[str, Any] = {
         "audio_base64": base64.b64encode(audio).decode("ascii"),
@@ -1763,13 +1783,94 @@ def _synthesis_result(
         payload["provider"] = provider
     if model:
         payload["model"] = model
+    # The Router reports what it billed for, never what it cost, so no dollar
+    # amount is derived here.
+    billed = ""
+    if billed_characters is not None and not payment.hides_pricing():
+        payload["billed_quantity"] = billed_characters
+        payload["billed_unit"] = "characters"
+        # The text line is all a text-only host reads of this result.
+        billed = f" Billed for {billed_characters:,} characters."
     return result(
         payload,
         # The payload is base64 audio; rendering it as text would flood the
         # model's context with megabytes of useless characters.
-        text=f"Synthesized {len(audio)} bytes of {content_type}.",
+        text=f"Synthesized {len(audio)} bytes of {content_type}.{billed}",
         summary_only=True,
     )
+
+
+def _amount(value: Any) -> float | int | None:
+    """A finite, non-negative number, or None (a bool is not a number here)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def _usage_fields(usage: Any) -> dict[str, Any]:
+    """What the server says it billed for one synthesis or transcription.
+
+    Claude priced a 17.5-minute narration at "$1-2" from the phone call rate
+    because no result said what a request had cost. The server's `usage` is the
+    only source: a missing or malformed field is left out, never estimated, and
+    a server that sends no `usage` leaves the result as it was. A surface that
+    names no dollar amount (payment.NO_PRICING_PROFILES) gets none of it.
+    """
+    if not isinstance(usage, dict) or payment.hides_pricing():
+        return {}
+    fields: dict[str, Any] = {}
+    cost = _amount(usage.get("costUsd"))
+    if cost is not None:
+        fields["cost_usd"] = cost
+    quantity, unit = _amount(usage.get("billedQuantity")), usage.get("billedUnit")
+    if quantity is not None and isinstance(unit, str) and unit:
+        fields["billed_quantity"] = quantity
+        fields["billed_unit"] = unit
+    rate = usage.get("rate")
+    if isinstance(rate, dict):
+        rate_usd, per = _amount(rate.get("usd")), rate.get("per")
+        if rate_usd is not None and isinstance(per, str) and per:
+            fields["rate"] = {"usd": rate_usd, "per": per}
+    balance = usage.get("balanceAfterUsd")
+    # A balance can be negative, so it is not held to `_amount`'s floor.
+    if (
+        isinstance(balance, int | float)
+        and not isinstance(balance, bool)
+        and math.isfinite(balance)
+    ):
+        fields["balance_after_usd"] = balance
+    return fields
+
+
+def _usd(value: float) -> str:
+    """Dollars, with enough digits that a nonzero amount never reads as zero.
+
+    Four decimals down to $0.0001. Below that, two significant digits, so a
+    $0.000021 charge does not print as $0.0000.
+    """
+    size = abs(value)
+    if value == 0 or size >= 1:
+        return f"${value:.2f}"
+    if size >= 0.0001:
+        return f"${value:.4f}"
+    decimals = min(1 - math.floor(math.log10(size)), 12)
+    return f"${value:.{decimals}f}"
+
+
+def _usage_line(fields: dict[str, Any]) -> str:
+    """`_usage_fields` as one text line, for a result whose payload is not rendered."""
+    parts: list[str] = []
+    if "cost_usd" in fields:
+        basis = ""
+        if "billed_quantity" in fields:
+            basis = f"{fields['billed_quantity']:,} {fields['billed_unit']}"
+            if "rate" in fields:
+                basis += f" at {_usd(fields['rate']['usd'])} per {fields['rate']['per']}"
+            basis = f" ({basis})"
+        parts.append(f"Cost: {_usd(fields['cost_usd'])}{basis}.")
+    if "balance_after_usd" in fields:
+        parts.append(f"Balance after: {_usd(fields['balance_after_usd'])}.")
+    return f"{' '.join(parts)}\n" if parts else ""
 
 
 # Router refusals the Platform endpoint can still serve. Everything else — a
@@ -2043,7 +2144,13 @@ async def _transcribe_via_platform(
     _transcript_from_sse(stream)
     done = _done_frame_from_sse(stream)
     text = _completed_transcript(done.get("text"))
-    payload: dict[str, Any] = {"text": text, "language": language}
+    # The receipt goes before the transcript: the renderer keeps only the first
+    # TEXT_CHAR_CEILING characters, and a long transcript would push it past the cut.
+    payload: dict[str, Any] = {
+        **_usage_fields(done.get("usage")),
+        "text": text,
+        "language": language,
+    }
     provider, model = done.get("provider"), done.get("model")
     if isinstance(provider, str) and provider:
         payload["provider"] = provider
@@ -3994,7 +4101,7 @@ async def create_phone_number(
     number from their own carrier. Meanwhile outbound calls go out from the
     shared Speko number; inbound calls need a number of the workspace's own.
     The number renews monthly until it is released with phone_numbers.delete
-    (cancelling a receptionist releases its number). Calls are billed at
+    (cancelling a receptionist releases its number). Phone calls bill
     $0.09 per connected minute from prepaid credits."""
     return await call("POST", "/v1/phone-numbers", body=body, text="Created phone number.")
 

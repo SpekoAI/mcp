@@ -147,6 +147,12 @@ class SpekoRawResponse:
     content_type: str
 
 
+def _header_count(value: str | None) -> int | None:
+    """A header that carries a plain non-negative count, or None."""
+    text = (value or "").strip()
+    return int(text) if text.isascii() and text.isdigit() else None
+
+
 @dataclass(frozen=True)
 class RouterAudioResponse:
     """Raw audio plus the route the Router reported serving it."""
@@ -155,6 +161,8 @@ class RouterAudioResponse:
     content_type: str
     provider: str | None
     model: str | None
+    # `Speko-Usage-Characters`: the characters the Router billed. It sends no cost.
+    usage_characters: int | None = None
 
 
 def get_api_base() -> str:
@@ -937,6 +945,7 @@ async def post_router_speech(
         content_type=response.headers.get("content-type", "application/octet-stream"),
         provider=response.headers.get("speko-provider"),
         model=response.headers.get("speko-model"),
+        usage_characters=_header_count(response.headers.get("speko-usage-characters")),
     )
 
 
