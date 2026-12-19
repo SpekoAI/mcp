@@ -503,6 +503,15 @@ def test_asgi_serves_glama_manifest() -> None:
     assert body["maintainers"][0]["email"] == "abat@speko.ai"
 
 
+def test_asgi_serves_muse_challenge() -> None:
+    token = "b966c6ce36cf0f1e666625975633a4bdeb077d59e6d28cd505f81fed8bc4b09e"
+    with TestClient(create_app()) as client:
+        response = client.get(f"/.well-known/muse-challenge/{token}", follow_redirects=False)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert response.content == f"muse-challenge={token}".encode()
+
+
 def test_asgi_publishes_oauth_resource_metadata_but_keeps_as_external() -> None:
     with TestClient(create_app(auth=remote_oauth_auth())) as client:
         metadata = client.get("/.well-known/oauth-protected-resource/mcp")

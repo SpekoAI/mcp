@@ -368,6 +368,20 @@ def _glama_manifest() -> str:
     return (files("spekoai_mcp") / "_well_known" / "glama.json").read_text(encoding="utf-8")
 
 
+MUSE_CHALLENGE_FILENAME = "b966c6ce36cf0f1e666625975633a4bdeb077d59e6d28cd505f81fed8bc4b09e"
+MUSE_CHALLENGE_PATH = f"/.well-known/muse-challenge/{MUSE_CHALLENGE_FILENAME}"
+
+
+@lru_cache(maxsize=1)
+def _muse_challenge() -> str:
+    """Meta Muse domain-verification token for muse.speko.ai (expires 2026-12-24).
+
+    Muse GETs this exact path and expects 200 with the token as plain text,
+    with no login and no redirect.
+    """
+    return (files("spekoai_mcp") / "_well_known" / "muse-challenge.txt").read_text(encoding="utf-8")
+
+
 def _package_version() -> str:
     """This package's version, for `serverInfo.version`.
 
@@ -478,6 +492,9 @@ def create_app(auth: AuthProvider | None = None) -> Starlette:
     async def glama_manifest(_: Request) -> Response:
         return Response(_glama_manifest(), media_type="application/json")
 
+    async def muse_challenge(_: Request) -> Response:
+        return Response(_muse_challenge(), media_type="text/plain")
+
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncGenerator[None, None]:
         async with AsyncExitStack() as stack:
@@ -495,6 +512,7 @@ def create_app(auth: AuthProvider | None = None) -> Starlette:
             Route("/", endpoint=docs_landing, methods=["GET"]),
             Route("/health", endpoint=health_check, methods=["GET"]),
             Route("/.well-known/glama.json", endpoint=glama_manifest, methods=["GET"]),
+            Route(MUSE_CHALLENGE_PATH, endpoint=muse_challenge, methods=["GET"]),
             Mount("/", app=protocol_app),
         ],
         middleware=[

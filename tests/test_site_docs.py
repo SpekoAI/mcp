@@ -322,6 +322,24 @@ async def test_a_search_hit_is_one_docs_get_call_away() -> None:
     assert "noiseCancellation" in page["text"]
 
 
+async def test_search_output_keeps_the_published_hit_fields() -> None:
+    # ChatGPT and open Claude conversations validate against the schema they
+    # already hold, which allows no extra fields. A new field fails every search.
+    import jsonschema
+
+    from spekoai_mcp.docs_tools import SEARCH_DOCS_OUTPUT_SCHEMA, search_docs
+
+    published = {"slug", "title", "package_name", "kind", "score", "snippet"}
+    item = SEARCH_DOCS_OUTPUT_SCHEMA["properties"]["result"]["items"]
+    assert set(item["properties"]) == published
+    out = await search_docs("noiseCancellation", limit=1)
+    jsonschema.validate(out, SEARCH_DOCS_OUTPUT_SCHEMA)
+    hit = out["result"][0]
+    assert set(hit) == published
+    offset = int(re.search(r"\[docs\.get offset: (\d+)\]$", hit["snippet"]).group(1))
+    assert offset == search("noiseCancellation", limit=1)[0].offset
+
+
 @pytest.mark.parametrize("query", ["what does Speko cost", "how much does Speko cost per minute"])
 def test_pricing_questions_find_the_pricing_page(
     monkeypatch: pytest.MonkeyPatch, query: str

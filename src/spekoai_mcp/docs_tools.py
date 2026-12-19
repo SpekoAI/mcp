@@ -74,23 +74,17 @@ SEARCH_DOCS_OUTPUT_SCHEMA = {
                             "scores only within one response."
                         ),
                     },
-                    "offset": {
-                        "type": "integer",
-                        "description": (
-                            "Where the hit's paragraph starts in the doc. Pass it to "
-                            "docs.get as offset to read the hit in full."
-                        ),
-                    },
                     "snippet": {
                         "type": "string",
                         "description": (
                             "Text around the first exact match of the query, or the start "
                             "of the doc when only individual words matched. Use it to "
-                            "judge the hit before reading it."
+                            "judge the hit before reading it. Ends with the docs.get "
+                            "offset where the hit's paragraph starts."
                         ),
                     },
                 },
-                "required": ["slug", "title", "package_name", "kind", "score", "snippet", "offset"],
+                "required": ["slug", "title", "package_name", "kind", "score", "snippet"],
                 "additionalProperties": False,
             },
         }
@@ -163,19 +157,32 @@ async def search_docs(
             ),
         ),
     ] = 5,
-) -> dict[str, list[search.DocHit]]:
+) -> dict[str, list[dict[str, object]]]:
     """Search bundled Speko docs. Returns slug, title, score, snippet.
 
     Use this to look up SDK usage, API request/body shapes, migration
     steps, and measured model benchmarks without leaving the MCP session.
     For example, after a Speko API validation error, search the failing
     field name to find the correct shape. Read a hit in full with
-    docs.get(slug, offset) using the hit's offset, or the whole doc as the
+    docs.get(slug, offset) using the offset at the end of the hit's snippet, or the whole doc as the
     `spekoai://docs/{slug}` resource; docs.get("index") lists every doc.
     """
     # Off the event loop: a search reads every bundled doc, and the same
     # server answers other requests meanwhile.
-    return {"result": await asyncio.to_thread(search.search, query, limit)}
+    hits = await asyncio.to_thread(search.search, query, limit)
+    return {"result": [_hit_output(hit) for hit in hits]}
+
+
+def _hit_output(hit: search.DocHit) -> dict[str, object]:
+    """Keep the hit fields of the published schema.
+
+    ChatGPT keeps the output schema from the app submission, and Claude keeps
+    it for a conversation. That schema allows no extra fields, so a new
+    `offset` field fails every search there. The offset goes in the snippet.
+    """
+    out = hit.model_dump(exclude={"offset"})
+    out["snippet"] = f"{hit.snippet} [docs.get offset: {hit.offset}]"
+    return out
 
 
 async def get_doc(
