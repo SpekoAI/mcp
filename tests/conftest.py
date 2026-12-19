@@ -69,8 +69,11 @@ def ensure_docs_synced() -> None:
     sync_docs.sync()
     # Bust any lru_cache on the manifest so tests see fresh data.
     try:
-        from spekoai_mcp.docs import load_manifest
+        from spekoai_mcp.docs import _body, load_manifest
+        from spekoai_mcp.search import _index
 
         load_manifest.cache_clear()
+        _body.cache_clear()
+        _index.cache_clear()
     except ImportError:
         pass

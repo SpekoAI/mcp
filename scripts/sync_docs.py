@@ -21,18 +21,20 @@ conftest.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import re
 import ssl
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 Status = Literal["stable", "alpha", "scaffold", "internal", "platform"]
-Kind = Literal["readme", "llms", "roadmap", "platform", "quickstart", "guide"]
+Kind = Literal["readme", "llms", "roadmap", "platform", "quickstart", "guide", "site"]
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,9 @@ class SourceDoc:
     npm_or_pypi: str | None  # canonical install name; None for internal packages
     status: Status
     kind: Kind
+    # Speko's own prices or plans. Hidden on surfaces that name no price
+    # (`payment.NO_PRICING_PROFILES`: OpenAI's plugin guidelines 1.3 and 5.1).
+    pricing: bool = False
 
 
 # Bundle policy: ONLY public, user-facing docs for PUBLIC packages and
@@ -178,6 +183,178 @@ SOURCE_DOCS: list[SourceDoc] = [
 ]
 
 
+# --- speko.com data ----------------------------------------------------------
+#
+# The public benchmark boards and the pricing page, so `docs.search` answers
+# "which STT model has the lowest error rate" or "what does Speko cost" from
+# the published numbers. Nothing is listed by hand: the board list is read
+# from the benchmarks index and the pricing page from the site index, the
+# same llms.txt files the answer engines read. A board added on speko.com is
+# bundled on the next build.
+SITE_ORIGIN = "https://speko.com"
+SITE_INDEX_URL = f"{SITE_ORIGIN}/llms.txt"
+BENCHMARKS_INDEX_URL = f"{SITE_ORIGIN}/benchmarks/llms.txt"
+SITE_PACKAGE = "speko.com"
+
+# A board line in the benchmarks index: `- [Title](https://speko.com/benchmarks/<id>): ...`.
+_BOARD_LINK_RE = re.compile(
+    r"^- \[[^\]]+\]\(" + re.escape(SITE_ORIGIN) + r"/benchmarks/([a-z0-9-]+)\)", re.M
+)
+# The pricing page's Markdown twin in the site index.
+_PRICING_LINK_RE = re.compile(r"\(" + re.escape(SITE_ORIGIN) + r"(/pricing/index\.html\.md)\)")
+
+
+def _boards_section(index: str) -> str:
+    """The `## Boards` section of the benchmarks index: the single-board pages,
+    not the multilingual hubs or model permalinks listed after it."""
+    match = re.search(r"^## Boards\s*$(.*?)(?=^## |\Z)", index, re.M | re.S)
+    return match.group(1) if match else ""
+
+
+def site_sources(fetch: Callable[[str], str | None]) -> list[SourceDoc]:
+    """The speko.com docs to bundle, discovered from the site's llms.txt files.
+
+    `fetch` returns None for a 404. A page in the Boards section without a
+    Markdown twin (the open-models page) is left out; every other failure
+    raises.
+    """
+    site_index = fetch(SITE_INDEX_URL)
+    benchmarks_index = fetch(BENCHMARKS_INDEX_URL)
+    if site_index is None or benchmarks_index is None:
+        raise RuntimeError(f"sync_docs: {SITE_INDEX_URL} or {BENCHMARKS_INDEX_URL} answered 404")
+    candidates = dict.fromkeys(_BOARD_LINK_RE.findall(_boards_section(benchmarks_index)))
+    boards = [
+        board for board in candidates if fetch(f"{SITE_ORIGIN}/benchmarks/{board}.md") is not None
+    ]
+    pricing = _PRICING_LINK_RE.search(site_index)
+    if not boards or pricing is None:
+        # Fail loud, as a missing source file does: a format change on
+        # speko.com would otherwise drop the boards from the bundle unseen.
+        raise RuntimeError(
+            "sync_docs: could not find the benchmark boards in "
+            f"{BENCHMARKS_INDEX_URL} or the pricing page in {SITE_INDEX_URL}"
+        )
+    return [
+        SourceDoc(
+            "speko-site", SITE_INDEX_URL, SITE_PACKAGE, None, "platform", "site", pricing=True
+        ),
+        SourceDoc(
+            "speko-pricing",
+            f"{SITE_ORIGIN}{pricing.group(1)}",
+            SITE_PACKAGE,
+            None,
+            "platform",
+            "site",
+            pricing=True,
+        ),
+        SourceDoc("speko-benchmarks", BENCHMARKS_INDEX_URL, SITE_PACKAGE, None, "platform", "site"),
+        *(
+            SourceDoc(
+                f"benchmark-{board}",
+                f"{SITE_ORIGIN}/benchmarks/{board}.md",
+                SITE_PACKAGE,
+                None,
+                "platform",
+                "site",
+            )
+            for board in boards
+        ),
+    ]
+
+
+# --- Plan pages in the docs export ------------------------------------------
+#
+# Two docs.speko.ai pages exist to describe Speko's plans: the Router markup by
+# plan, and which plans include a commercial license. OpenAI's plugin
+# guidelines (5.1) bar a ChatGPT plugin from displaying subscription plans, so
+# sync moves these pages out of `llms-full` into their own pricing doc, which
+# `docs.visible_manifest` hides on ChatGPT. Pages that only say a feature needs
+# a plan stay: 5.1 allows that.
+PLAN_PAGE_PATHS = ("/relay/billing", "/audio-rights")
+PLAN_DOC = SourceDoc(
+    "llms-plans",
+    "https://docs.speko.dev/llms-full.txt",
+    "docs.speko.dev",
+    None,
+    "platform",
+    "llms",
+    pricing=True,
+)
+# A page in the export opens with `# Title (/path)`.
+_EXPORT_PAGE_RE = re.compile(r"(?m)^(?=# .+ \(/[^)\s]+\)$)")
+_EXPORT_PATH_RE = re.compile(r"\A# .+ \((/[^)\s]+)\)$", re.M)
+
+
+def split_plan_pages(export: str) -> tuple[str, str]:
+    """Split the docs export into (every other page, the plan pages)."""
+    kept: list[str] = []
+    plans: list[str] = []
+    for page in _EXPORT_PAGE_RE.split(export):
+        path = _EXPORT_PATH_RE.match(page)
+        (plans if path and path.group(1) in PLAN_PAGE_PATHS else kept).append(page)
+    if len(plans) != len(PLAN_PAGE_PATHS):
+        # Fail loud: a moved or renamed page would otherwise stay in the
+        # export that ChatGPT reads.
+        raise RuntimeError(
+            f"sync_docs: expected the plan pages {PLAN_PAGE_PATHS} in the docs export, "
+            f"found {len(plans)}"
+        )
+    intro = (
+        "# Speko plans in the docs\n\n"
+        "The docs.speko.ai pages about Speko's plans: the Router markup by plan "
+        "and the plans that include a commercial license.\n\n"
+    )
+    return "".join(kept), intro + "".join(plans)
+
+
+# The docs index's first link line describes the whole docs site:
+# `  - [Speko developer docs](https://docs.speko.ai/): Build, test and run ...`.
+_DOCS_SITE_LINE_RE = re.compile(r"^\s*- \[([^\]]+)\]\(https://docs\.speko\.[a-z]+/?\): (.+)$", re.M)
+
+
+def docs_export_title(index: str) -> tuple[str, str] | None:
+    """Title and summary for `llms-full`, from the docs index. The export is
+    every docs page joined, so its own first heading names one page only."""
+    match = _DOCS_SITE_LINE_RE.search(index)
+    if not match:
+        return None
+    return f"{match.group(1)}: full text of every page", match.group(2).strip()
+
+
+_FRONT_MATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+
+
+def _split_front_matter(body: str) -> tuple[str | None, str]:
+    """A speko.com Markdown twin opens with YAML front matter. Returns its
+    `description` (the page's own summary) and the body after it."""
+    match = _FRONT_MATTER_RE.match(body)
+    if not match:
+        return None, body
+    description = re.search(r'^description:\s*"(.*)"\s*$', match.group(1), re.M)
+    return (description.group(1) if description else None), body[match.end() :]
+
+
+# speko.com opens each Markdown twin with a note to crawlers ("Read it before
+# exploring further"). Anthropic's directory policy (2.F) bars a server from
+# passing Claude behavioral instructions from an external source, so the
+# bundled copy drops the note. The live URL stays in `_fetched_note`.
+_CRAWLER_NOTE_RE = re.compile(r"(?m)^> ## Speko page index\n(?:>.*\n)*\n?")
+
+
+def _strip_crawler_note(body: str) -> str:
+    return _CRAWLER_NOTE_RE.sub("", body)
+
+
+def _fetched_note(doc: SourceDoc, day: str) -> str:
+    """The line a bundled speko.com page opens with: these numbers are a copy
+    taken when the server was built, and the URL is where the live one is."""
+    live = doc.source.removesuffix("/index.html.md").removesuffix(".md")
+    return (
+        f"> Copied from {doc.source} on {day}, when this server was built. "
+        f"The live page is {live}.\n\n"
+    )
+
+
 _TITLE_RE = re.compile(r"^\s*#\s+(.+?)\s*$", re.MULTILINE)
 
 
@@ -290,13 +467,39 @@ def sync(repo_root: Path | None = None) -> Path:
 
     manifest: list[dict[str, object]] = []
     missing: list[str] = []
+    day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
 
-    for doc in SOURCE_DOCS:
+    # Each speko.com page is read once: discovery probes the board twins,
+    # and the loop below writes the same bodies.
+    fetched: dict[str, str | None] = {}
+
+    def fetch(url: str) -> str | None:
+        if url not in fetched:
+            try:
+                fetched[url] = _read_source(
+                    root, SourceDoc("", url, SITE_PACKAGE, None, "platform", "site")
+                )[0]
+            except RuntimeError as exc:
+                if not (isinstance(exc.__cause__, HTTPError) and exc.__cause__.code == 404):
+                    raise
+                fetched[url] = None
+        return fetched[url]
+
+    plan_pages: str | None = None
+    export_title: tuple[str, str] | None = None
+    for doc in [*SOURCE_DOCS, *site_sources(fetch), PLAN_DOC]:
         try:
-            body, suffix = _read_source(root, doc)
+            if doc is PLAN_DOC:
+                assert plan_pages is not None, "llms-full is read before its plan pages"
+                body, suffix = plan_pages, ".md"
+            else:
+                cached = fetched.get(doc.source)
+                body, suffix = (cached, ".md") if cached is not None else _read_source(root, doc)
         except FileNotFoundError:
             missing.append(doc.source)
             continue
+        if doc.slug == "llms-full":
+            body, plan_pages = split_plan_pages(body)
         # For .ts files, wrap in a fenced code block so downstream MCP
         # clients render it as code, not prose. Also prepend a title line.
         if suffix == ".ts":
@@ -307,9 +510,19 @@ def sync(repo_root: Path | None = None) -> Path:
                 f"TypeScript source for {Path(doc.source).name} in the {doc.package_name} example."
             )
         else:
-            title = _extract_title(body, doc.package_name)
-            body_for_write = body
-            summary = _extract_summary(body)
+            if doc.kind == "site":
+                body = _strip_crawler_note(body)
+            description, content = _split_front_matter(body)
+            title = _extract_title(content, doc.package_name)
+            if doc.slug.startswith("benchmark-"):
+                # "Speech-to-Text" alone does not say what the page is.
+                title = f"{title} benchmark"
+            summary = description or _extract_summary(content)
+            if doc.slug == "llms":
+                export_title = docs_export_title(content)
+            elif doc.slug == "llms-full" and export_title:
+                title, summary = export_title
+            body_for_write = _fetched_note(doc, day) + body if doc.kind == "site" else body
 
         (dest / f"{doc.slug}.md").write_text(body_for_write, encoding="utf-8")
         entry = {
@@ -341,7 +554,8 @@ def main() -> None:
     )
     args = parser.parse_args()
     dest = sync(args.repo_root)
-    print(f"sync_docs: wrote {len(SOURCE_DOCS)} docs + manifest.json to {dest}")
+    count = len(json.loads((dest / "manifest.json").read_text(encoding="utf-8")))
+    print(f"sync_docs: wrote {count} docs + manifest.json to {dest}")
 
 
 if __name__ == "__main__":

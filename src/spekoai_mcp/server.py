@@ -47,6 +47,7 @@ from spekoai_mcp.http_client import (
     set_current_anthropic_client,
     set_current_client_ua,
 )
+from spekoai_mcp.payment import NO_PRICING_PROFILES
 from spekoai_mcp.profiles import (
     CHATGPT_PROFILE,
     ToolProfileMiddleware,
@@ -210,12 +211,25 @@ _SCOPE_OPTIONAL: tuple[tuple[str, str], ...] = (
     ("open and follow support tickets", "support.ticket.create"),
 )
 
-_DOCS = """
-    Docs are in-band: docs.search(query) finds SDK usage, API body shapes
-    and migration steps; then read the matching spekoai://docs/{slug}
-    resource (spekoai://docs/index lists them all). If a write tool rejects
-    a body, search the failing field name before retrying.
+
+# docs.search also covers the speko.com pages sync_docs bundles: the benchmark
+# boards everywhere, the pricing page only where the surface may name a price
+# (`payment.NO_PRICING_PROFILES`, OpenAI's plugin guidelines 1.3). Facts, not
+# steps: Anthropic's connector review rejects text that scripts the assistant.
+# Every profile's instructions must stay within Claude Code's 2 KB field.
+def _docs(profile: str | None) -> str:
+    site = (
+        "speko.com benchmarks"
+        if profile in NO_PRICING_PROFILES
+        else "speko.com benchmarks and pricing"
+    )
+    return f"""
+    docs.search(query) finds SDK usage, API body shapes, migration steps
+    and {site}; read a hit with docs.get(slug) (docs.get("index") lists
+    all). If a write tool rejects a body, search the failing field name
+    before retrying.
 """
+
 
 _SUPPORT = """
     When the user is blocked by something only the Speko team can fix (an
@@ -307,7 +321,7 @@ def instructions_for(profile: str | None) -> str:
         accounts.
         """,
         _scope(profile),
-        _DOCS if serves("docs.search") else "",
+        _docs(profile) if serves("docs.search") else "",
         _naming(profile),
         handoff,
         _SUPPORT if serves("support.ticket.create") else "",

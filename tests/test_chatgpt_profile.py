@@ -147,6 +147,7 @@ CHATGPT_DESTRUCTIVE_TOOL_NAMES = {
 # Every tool ChatGPT serves: (readOnlyHint, destructiveHint).
 CHATGPT_ANNOTATIONS = {
     "docs.search": (True, False),
+    "docs.get": (True, False),
     "voices.list": (True, False),
     "models.list": (True, False),
     "agents.list": (True, False),

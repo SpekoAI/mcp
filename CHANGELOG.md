@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `docs.search` and `spekoai://docs/*` now include the speko.com benchmark boards, the benchmarks index and (except on ChatGPT, which names no prices) the speko.com pricing page and site index. The build finds the pages from speko.com's own llms.txt files, and each copy names the date it was taken and its live URL. Search also ranks a doc higher when the query words are in its title or summary, so "text-to-speech benchmark" finds the TTS board.
+- On ChatGPT, the docs export no longer includes the two docs.speko.ai pages about Speko's plans (Router markup by plan, and the plans with a commercial license). Other surfaces read them as `spekoai://docs/llms-plans`. ChatGPT also reads every doc without the sentences and table rows that give a Speko plan price, compare Speko's plans, or give a Speko launch rate; a board cell that such a sentence explains shows "—". Bundled speko.com pages no longer carry the site's note to crawlers.
+- New read-only tool `docs.get(slug)` returns a bundled doc's full text in pages, for clients that call tools and read no resources. `docs.get("index")` lists the docs.
 - `voices.search` says a machine judge checked some English `styles` tags and no person has checked them, and that a voice's `price` is for `price.language`.
 - `voices.search` reads each voice's own `price` (served by the platform on every voice row), and its description tells the model to estimate a job from the chosen voice's own price and to describe a voice only from the returned fields, naming `styles` as unchecked labels.
 - An `INSUFFICIENT_CREDITS` refusal at a positive balance no longer says the workspace is out of credit. It gives the balance and relays the API's reason, for example the credit that calls in progress hold.

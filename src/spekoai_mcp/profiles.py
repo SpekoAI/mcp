@@ -349,6 +349,7 @@ DIRECTORY_WITHHELD_TOOL_NAMES: frozenset[str] = (
 # Reads first, writes last, in the order clients see them.
 CHATGPT_PROFILE_TOOL_NAMES: list[str] = [
     "docs.search",
+    "docs.get",
     "voices.list",
     "models.list",
     "agents.list",
@@ -693,6 +694,7 @@ DIRECTORY_PROFILES: frozenset[str] = frozenset(
 # returns next_step= guidance in its error.
 BUILDER_PROFILE_TOOL_NAMES: list[str] = [
     "docs.search",
+    "docs.get",
     "voices.list",
     "voices.search",
     "models.list",
@@ -765,6 +767,7 @@ REPLIT_PROFILE_TOOL_NAMES: list[str] = [
     "voices.search",
     "models.list",
     "docs.search",
+    "docs.get",
     "agents.preview_stacks",
     # Grounding the answers.
     "knowledge_bases.list",
