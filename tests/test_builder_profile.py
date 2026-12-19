@@ -345,4 +345,5 @@ async def test_search_voices_description_says_how_to_price_and_describe(
     description = tool.description or ""
     assert "voice's own `price`" in description
     assert "never from another voice's price" in description
-    assert "nobody checked by" in description
+    assert "no person has checked them" in description
+    assert "`price.language`" in description
