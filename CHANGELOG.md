@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.79
+
 - `audio.synthesize` and `audio.transcribe` results give what the request cost when the platform reports it: `cost_usd`, `billed_quantity`, `billed_unit`, `rate` and `balance_after_usd`. A linked synthesis also says it in its text. A Router synthesis gives `billed_quantity` in characters and no cost. ChatGPT, which names no prices, gets none of these fields. Results from a platform that sends no usage are unchanged.
 - `sessions.phone.create` and `phone_numbers.create` name the $0.09 per minute price as the phone call price, and `voices.search` tells the model to estimate a job from the voice's `price.billed_per_1k_units_usd` (the workspace's rate after its plan markup), with the list price as the fallback. A model had priced a 17.5-minute narration at the call rate.
 - `voices.search` says a machine judge checked some English `styles` tags and no person has checked them, and that a voice's `price` is for `price.language`.
