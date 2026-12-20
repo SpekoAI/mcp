@@ -13,8 +13,6 @@ script does. A signed Starter offer names its recurring price explicitly.
 
 from __future__ import annotations
 
-import hashlib
-
 from spekoai_mcp import http_client
 
 INSUFFICIENT_CREDITS_CODE = http_client.INSUFFICIENT_CREDITS_CODE
@@ -51,13 +49,6 @@ CHATGPT_PROFILE = "chatgpt"
 NO_PRICING_PROFILES = frozenset({CHATGPT_PROFILE})
 
 TOP_UP_LINK_TOOL = "billing.top_up_link.create"
-
-# The Add credit button experiment. `apps/server/src/services/payment-wall.ts`
-# computes the same bucket, so the server labels `paywall_refused` with the arm
-# this text showed without any header. Change both together.
-_ARM_SALT = "paywall-button-v1:"
-BUTTON_ARM = "button"
-TEXT_ARM = "text"
 
 _CAUSES = {
     DESTINATION_REQUIRES_CARD_CODE: (
@@ -132,23 +123,6 @@ _AFTER_PAYMENT = (
 # same page. It names no plan: plans show there only where the workspace is
 # offered them and has none, which this server cannot see.
 _BILLING_PAGE = "the Speko billing page (sign-in needed), where the user adds credit from $5"
-
-
-def paywall_arm(organization_id: str) -> str:
-    """The experiment bucket for an organization: stable and 50/50."""
-    first = hashlib.sha256(f"{_ARM_SALT}{organization_id}".encode()).digest()[0]
-    return BUTTON_ARM if first % 2 == 1 else TEXT_ARM
-
-
-def session_arm() -> str:
-    """This session's bucket; `text` when the token names no organization."""
-    from spekoai_mcp.profiles import get_access_token
-
-    claims = getattr(get_access_token(), "claims", None)
-    organization_id = claims.get("organization_id") if isinstance(claims, dict) else None
-    if isinstance(organization_id, str) and organization_id:
-        return paywall_arm(organization_id)
-    return TEXT_ARM
 
 
 def is_payment_refusal(exc: BaseException) -> bool:
@@ -231,14 +205,9 @@ def how_to_pay(top_up_url: str | None) -> str:
     if profile in NO_PRICING_PROFILES:
         return ""
     url = top_up_url if profile in LINK_PROFILES else None
-    button = session_can_call(TOP_UP_LINK_TOOL)
     if url:
-        parts = [f"Top-up link: {url} It opens {_BILLING_PAGE}."]
-        if button and session_arm() == BUTTON_ARM:
-            parts.append(f"{TOP_UP_LINK_TOOL} shows this link to the user as an Add credit button.")
-        parts.append(_AFTER_PAYMENT)
-        return " ".join(parts)
-    if button:
+        return f"Top-up link: {url} It opens {_BILLING_PAGE}. {_AFTER_PAYMENT}"
+    if session_can_call(TOP_UP_LINK_TOOL):
         return f"{TOP_UP_LINK_TOOL} returns a link to {_BILLING_PAGE}. {_AFTER_PAYMENT}"
     return (
         f"Billing page: {http_client.BILLING_URL} A workspace owner or admin adds credit "

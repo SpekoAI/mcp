@@ -133,13 +133,16 @@ def session_has_scopes_for(name: str) -> bool:
     """Whether the session's grant has every scope the action ``name`` requires.
 
     Mirrors the Platform's `hasRequiredScopes`. Tools that are not manifest
-    actions, and sessions whose scopes are unknown, always pass.
+    actions pass. For Studio, an authenticated empty grant denies access
+    even if the token carries only non-Speko scopes.
     """
     required = _MANIFEST_REQUIRED_SCOPES.get(name)
     if not required:
         return True
     granted = session_granted_scopes()
     if granted is None:
+        if name.startswith(_STUDIO_PREFIX):
+            return getattr(get_access_token(), "scopes", None) is None
         return True
     return _LEGACY_FULL_SCOPE in granted or required <= granted
 
@@ -167,6 +170,7 @@ def session_has_scopes_for(name: str) -> bool:
 # reached by their own reasoning, cut now rather than in another round trip.
 #
 #   generation        audio.synthesize (A)
+#                     studio.* — Studio makes synthetic speech and serves the takes
 #   live call         sessions.create (A), agents.test_call (A)
 #   arming            agents.create (A), agents.update (A), agents.deploy (A),
 #                     agents.rollback — redeploys a prior version, so it arms
@@ -212,9 +216,11 @@ def session_has_scopes_for(name: str) -> bool:
 # Direct MCP clients (Claude Code, Codex, Cursor) keep the full surface on a
 # deployment whose `SPEKOAI_MCP_DEFAULT_PROFILE` is unset. Disclosure is
 # enforced separately, in action_tools.
+_STUDIO_PREFIX = "studio."
 CONNECTOR_EXCLUDED_PREFIXES: tuple[str, ...] = (
     "agents.evals.",
     "agents.monitors.",
+    _STUDIO_PREFIX,
 )
 
 # Tools withheld from the published directory surface by exact name. See the
@@ -820,7 +826,12 @@ BUILDER_ONLY_TOOL_NAMES: frozenset[str] = frozenset(
     }
 )
 
-_BUILDER_PROFILE_TOOL_SET = frozenset(BUILDER_PROFILE_TOOL_NAMES) | _BUILDER_MANIFEST_TOOL_NAMES
+# Keep Studio off the builder host even if a manifest action gains the builder tag.
+_BUILDER_PROFILE_TOOL_SET = frozenset(
+    name
+    for name in (*BUILDER_PROFILE_TOOL_NAMES, *_BUILDER_MANIFEST_TOOL_NAMES)
+    if not name.startswith(_STUDIO_PREFIX)
+)
 
 
 def default_profile() -> str | None:
@@ -994,6 +1005,8 @@ class ToolProfileMiddleware(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, object],
     ) -> object:
         name = context.message.name
+        if name.startswith(_STUDIO_PREFIX) and not session_has_scopes_for(name):
+            raise NotFoundError(f"Unknown tool: {name!r}")
         if session_is_api_key() and name in _OAUTH_ONLY_MANIFEST_TOOL_NAMES:
             raise NotFoundError(f"Unknown tool: {name!r}")
         profile = current_profile()

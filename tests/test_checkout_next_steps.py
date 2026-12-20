@@ -33,8 +33,8 @@ _PLAN_WORD = re.compile(r"\bplans?\b", re.IGNORECASE)
 
 TOP_UP_URL = "https://platform.speko.ai/v1/public/top-up/tu1.claims.mac"
 TOOL = payment.TOP_UP_LINK_TOOL
-# Buckets the server computes the same way (`payment-wall.spec.ts`).
 TEXT_ORG = "org_0"
+# Was in the button arm of the ended Add credit button experiment.
 BUTTON_ORG = "org_6"
 
 # (profile, auth_method, may show a link, serves the top-up link tool)
@@ -183,23 +183,18 @@ def test_card_required_cause() -> None:
     assert "Buying a phone number does not unlock this call." in step
 
 
-@pytest.mark.parametrize(("organization_id", "button"), [(TEXT_ORG, False), (BUTTON_ORG, True)])
-def test_button_line_follows_the_experiment_bucket(
-    monkeypatch: pytest.MonkeyPatch, organization_id: str, button: bool
+@pytest.mark.parametrize("organization_id", [TEXT_ORG, BUTTON_ORG])
+def test_no_workspace_gets_the_button_line(
+    monkeypatch: pytest.MonkeyPatch, organization_id: str
 ) -> None:
+    # The Add credit button experiment ended: every workspace gets the text arm.
     _use(monkeypatch, "customer", "oauth", organization_id)
     step = next_step_for_error(
         _error("INSUFFICIENT_CREDITS", top_up_url=TOP_UP_URL), path="/v1/sessions"
     )
     assert TOP_UP_URL in step
-    assert ("as an Add credit button" in step) is button
-
-
-def test_buckets_are_stable_and_split() -> None:
-    assert payment.paywall_arm(TEXT_ORG) == payment.TEXT_ARM
-    assert payment.paywall_arm(BUTTON_ORG) == payment.BUTTON_ARM
-    buttons = sum(payment.paywall_arm(f"org_{i}") == payment.BUTTON_ARM for i in range(10_000))
-    assert 4_700 < buttons < 5_300
+    assert "Add credit button" not in step
+    assert not hasattr(payment, "paywall_arm")
 
 
 def test_out_of_credit_message_on_the_customer_host(monkeypatch: pytest.MonkeyPatch) -> None:

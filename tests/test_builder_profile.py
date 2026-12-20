@@ -347,3 +347,26 @@ async def test_search_voices_description_says_how_to_price_and_describe(
     assert "never from another voice's price" in description
     assert "no person has checked them" in description
     assert "`price.language`" in description
+
+
+async def test_search_voices_description_states_the_top_up_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _force_deployment_profile(monkeypatch, "builder")
+    tool = await create_server().get_tool("voices.search")
+    assert (
+        "A row with `available_after_first_top_up: true` runs on Speko's keys only after "
+        "the workspace's first top-up (any amount from $5); free credit covers rows "
+        "without it."
+    ) in (tool.description or "")
+
+
+def test_search_voices_description_names_no_top_up_where_prices_are_hidden() -> None:
+    from spekoai_mcp.builder_tools import _profile_descriptions
+    from spekoai_mcp.payment import NO_PRICING_PROFILES
+
+    for profile in NO_PRICING_PROFILES:
+        description = _profile_descriptions(profile)["search_voices"]
+        assert "top_up" not in description
+        assert "top-up" not in description
+        assert "$" not in description

@@ -17,6 +17,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from spekoai_mcp import http_client
+from spekoai_mcp.action_manifest import action_entries
 from spekoai_mcp.argument_shape import normalize_arguments
 from spekoai_mcp.profiles import DEFAULT_PROFILE_ENV_VAR
 from spekoai_mcp.server import create_server
@@ -105,6 +106,22 @@ async def test_repeated_secret_action_gets_a_fresh_idempotency_key(api: Any) -> 
 
 
 # --- capabilities.describe on a listed MCP tool ---------------------------------
+
+
+async def test_authorized_studio_descriptions_match_listed_retry_keys(api: Any) -> None:
+    mcp = create_server()
+    listed = {t.name: t.parameters for t in await mcp.list_tools()}
+    for entry in action_entries():
+        name = entry["id"]
+        if not name.startswith("studio."):
+            continue
+        api.reply = (200, {"kind": "result", "data": {"action": entry}})
+        result = await mcp.call_tool("capabilities.describe", {"actionId": name})
+        assert api.calls[-1]["path"] == "/v1/actions/capabilities.describe"
+        assert api.calls[-1]["body"] == {"actionId": name}
+        assert result.structured_content["data"]["action"]["inputSchema"] == listed[name]
+        assert json.loads(result.content[0].text)["data"]["action"]["inputSchema"] == listed[name]
+        assert "idempotencyKey" not in entry["inputSchema"]["properties"]
 
 
 async def test_describe_of_a_listed_mcp_tool_answers_locally(api: Any) -> None:

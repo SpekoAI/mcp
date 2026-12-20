@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -26,6 +27,29 @@ DESCRIBE_ACTION_ID = "capabilities.describe"
 VOICE_CLONE_CREATE_ACTION_ID = "voice_clones.create"
 
 
+# The API takes this in a header, outside the strict action body. A client must
+# be able to replay the same paid request after losing the entire first reply.
+_STUDIO_KEY_PATTERN = r"^[A-Za-z0-9._:-]{1,200}$"
+
+
+def _tool_input(entry: dict[str, Any]) -> dict[str, Any]:
+    schema = entry["inputSchema"]
+    if not entry["id"].startswith("studio.") or entry["idempotency"] != "required":
+        return schema
+    return {
+        **schema,
+        "properties": {
+            **schema["properties"],
+            "idempotencyKey": {
+                "type": "string",
+                "pattern": _STUDIO_KEY_PATTERN,
+                "description": "A fresh UUID for a new request. Keep it unchanged on retry.",
+            },
+        },
+        "required": [*schema.get("required", []), "idempotencyKey"],
+    }
+
+
 class ManifestActionTool(Tool):
     action_id: str = Field(exclude=True)
     idempotency: str = Field(exclude=True)
@@ -39,7 +63,14 @@ class ManifestActionTool(Tool):
             arguments = _with_download_link(arguments)
         idempotency_key = None
         if self.idempotency == "required":
-            idempotency_key = _idempotency_key(self.action_id, arguments)
+            if self.action_id.startswith("studio."):
+                arguments = arguments.copy()
+                key = arguments.pop("idempotencyKey", None)
+                if not isinstance(key, str) or not re.fullmatch(_STUDIO_KEY_PATTERN, key):
+                    raise ToolError("Studio requests require a valid idempotencyKey.")
+                idempotency_key = key
+            else:
+                idempotency_key = _idempotency_key(self.action_id, arguments)
         try:
             payload = await http_client.call_action(
                 self.action_id,
@@ -58,6 +89,18 @@ class ManifestActionTool(Tool):
             raise ToolError(
                 http_client.tool_error_message(exc, next_step=payment.payment_step(exc))
             ) from exc
+        if self.action_id == DESCRIBE_ACTION_ID:
+            # Platform must authorize the description first. Advertise the same
+            # MCP argument as tools/list in both text and structured content.
+            target = arguments.get("actionId")
+            if isinstance(target, str) and target.startswith("studio."):
+                action = payload.get("data", {}).get("action")
+                if isinstance(action, dict) and action.get("id") == target:
+                    # Only the listing expands local references and applies session filters.
+                    for tool in await get_context().fastmcp.list_tools():
+                        if tool.name == target:
+                            action["inputSchema"] = tool.parameters
+                            break
         text = payload_text(payload, action=self.action_id)
         if self.action_id == BALANCE_ACTION_ID:
             text = balance_result_text(payload, text)
@@ -223,7 +266,7 @@ def manifest_action_tools() -> dict[str, ManifestActionTool]:
             name=action_id,
             title=title,
             description=entry["description"],
-            parameters=entry["inputSchema"],
+            parameters=_tool_input(entry),
             output_schema=_open_output_schema(entry["outputSchema"]),
             annotations=ToolAnnotations(
                 title=title,

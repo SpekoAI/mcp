@@ -36,7 +36,7 @@ from fastmcp.tools import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
-from spekoai_mcp import http_client, payment
+from spekoai_mcp import http_client, payment, top_up_refusal_memory
 from spekoai_mcp.apps import (
     AUDIO_PLAYER_APP,
     AUDIO_PLAYER_META,
@@ -1390,7 +1390,15 @@ async def synthesize_speech(
     `speed`, `instructions`, `spokenForm`, a bare `model` or more than one
     allowed provider keeps the knob it asked for rather than losing it.
     """
-    return with_audio_block(with_read_aloud_offer(await _synthesize_speech(body)))
+    repeat = top_up_refusal_memory.repeat_refusal(body, tool="audio.synthesize")
+    if repeat is not None:
+        raise ToolError(repeat)
+    try:
+        synthesized = await _synthesize_speech(body)
+    except ToolError as error:
+        top_up_refusal_memory.remember(body, error)
+        raise
+    return with_audio_block(with_read_aloud_offer(synthesized))
 
 
 async def _synthesize_speech(body: dict[str, Any]) -> ToolResult:
@@ -2864,6 +2872,19 @@ def _spending_cap_next_step() -> str:
     )
 
 
+# 429 OUTBOUND_RATE_LIMITED. The generic 429 step said "Retry the Speko MCP
+# request", and in simulations (2026-12-20) Sonnet and Haiku placed the refused
+# call 4 to 5 times in a row. The free tier allows 1 call at once, and that
+# refusal carries no `retryAfterSeconds`: a new call can only pass after a
+# call in progress ends.
+OUTBOUND_RATE_LIMITED_CODE = "OUTBOUND_RATE_LIMITED"
+OUTBOUND_RATE_LIMITED_NEXT_STEP = (
+    "No call was placed. A new call gets this error until a call in progress ends, or until "
+    "`retryAfterSeconds` passes when the error names it, so placing it again at once fails the "
+    "same way. sessions.list shows the calls in progress. Place the next call after one ends."
+)
+
+
 def next_step_for_error(exc: Exception, *, path: str) -> str:
     if isinstance(exc, http_client.SpekoAuthError):
         return "Check authentication and retry the Speko MCP request."
@@ -2890,6 +2911,8 @@ def next_step_for_error(exc: Exception, *, path: str) -> str:
         )
     if isinstance(exc, http_client.SpekoApiError) and exc.code in PHONE_NUMBER_PLAN_CODES:
         return _phone_number_plan_next_step(exc.code)
+    if isinstance(exc, http_client.SpekoApiError) and exc.code == OUTBOUND_RATE_LIMITED_CODE:
+        return OUTBOUND_RATE_LIMITED_NEXT_STEP
     if isinstance(exc, http_client.SpekoApiError) and exc.status_code in {401, 403}:
         auth_next_step = PHONE_NUMBER_AUTH_NEXT_STEPS.get(getattr(exc, "code", None) or "")
         if auth_next_step is not None:

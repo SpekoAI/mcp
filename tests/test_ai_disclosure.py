@@ -165,7 +165,7 @@ def test_connector_profile_keeps_reads_and_transcription() -> None:
 
 
 def test_excluded_prefixes_are_call_free() -> None:
-    assert CONNECTOR_EXCLUDED_PREFIXES == ("agents.evals.", "agents.monitors.")
+    assert CONNECTOR_EXCLUDED_PREFIXES == ("agents.evals.", "agents.monitors.", "studio.")
 
 
 def test_gate_applies_on_connector_profile(monkeypatch) -> None:

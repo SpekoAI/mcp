@@ -27,6 +27,7 @@ from pydantic import Field
 from spekoai_mcp import http_client
 from spekoai_mcp.action_tools import SPEKO_API_OUTPUT_SCHEMA, call, tool_title
 from spekoai_mcp.code_snippets import SNIPPET_FRAMEWORKS, SnippetFramework, get_snippet
+from spekoai_mcp.payment import NO_PRICING_PROFILES
 from spekoai_mcp.profiles import current_profile, profile_serves_tool
 
 BUILDER_TOOL_NAME_BY_FUNCTION = {
@@ -122,6 +123,15 @@ def _profile_descriptions(profile: str | None) -> dict[str, str]:
         "stackPreferences.allowedProviders.tts"
     )
     priced_scope = f" on {' and '.join(audio_tools)}," if audio_tools else ""
+    # The field name says "top up", so a profile that names no top-up or price
+    # gets no sentence about it.
+    top_up_gate = (
+        ""
+        if profile in NO_PRICING_PROFILES
+        else "A row with `available_after_first_top_up: true` runs on Speko's keys only "
+        "after the workspace's first top-up (any amount from $5); free credit covers "
+        "rows without it. "
+    )
     return {
         "search_voices": (
             "Search every vendor's TTS voices that Speko can route, including ElevenLabs "
@@ -136,7 +146,7 @@ def _profile_descriptions(profile: str | None) -> dict[str, str]:
             "per 1,000 billed units, after its plan markup (`price.markup_pct`). When it "
             "is absent, use the list fields (before markup; `per_min_usd` assumes about "
             "900 characters a minute). A voice with `price: null` has no Speko price to "
-            "quote. `styles` are catalog labels: a machine judge "
+            f"quote. {top_up_gate}`styles` are catalog labels: a machine judge "
             "checked some English tags, and no person has checked them; `quality` is "
             "measured (pace is `quality.words_per_minute`). A "
             "`library` voice's `description` is about that voice only. Describe a voice "

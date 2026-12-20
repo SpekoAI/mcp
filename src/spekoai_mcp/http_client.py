@@ -953,6 +953,19 @@ async def post_router_speech(
 _SERVER_REASON_MAX_CHARS = 400
 
 
+# Agents that split a long script kept sending the remaining parts after this
+# refusal (simulations 2026-12-20: 3 of 6 runs sent all 8 parts). "This request
+# returns the same refusal" read as if other parts might pass.
+_EVERY_PAID_REQUEST = (
+    "Every request that needs credit, including the remaining parts of a longer job, gets this "
+    "refusal until credit is added."
+)
+_EVERY_PAID_REQUEST_PLAN = (
+    "Every request that needs credit, including the remaining parts of a longer job, gets this "
+    "refusal until the balance changes."
+)
+
+
 def credit_exhausted_message(exc: SpekoApiError) -> str:
     message = _credit_exhausted_message(exc)
     return f"{message} {exc.retry_step}" if exc.retry_step else message
@@ -974,7 +987,7 @@ def _credit_exhausted_message(exc: SpekoApiError) -> str:
         # No balance in dollars and no way to pay: see payment.NO_PRICING_PROFILES.
         return (
             f"The Speko API refused the request with 402 {INSUFFICIENT_CREDITS_CODE}. "
-            f"{plan_cause(exc)} trace_id={trace_id}"
+            f"{plan_cause(exc)} {_EVERY_PAID_REQUEST_PLAN} trace_id={trace_id}"
         )
     if exc.balance_usd is not None and exc.balance_usd > 0:
         # A positive balance can still be refused: a call needs enough credit
@@ -995,7 +1008,7 @@ def _credit_exhausted_message(exc: SpekoApiError) -> str:
         balance = f" (balance ${exc.balance_usd:.2f})"
     cause = (
         f"This Speko workspace is out of credit{balance}, so the Speko API refused the request "
-        f"with 402 {INSUFFICIENT_CREDITS_CODE}."
+        f"with 402 {INSUFFICIENT_CREDITS_CODE}. {_EVERY_PAID_REQUEST}"
     )
     return f"{cause} {remedy(exc)} trace_id={trace_id}"
 

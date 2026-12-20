@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.2.80
+
+- `audio.synthesize` does not send a request that the same refusal covers within 90 seconds: after `PROVIDER_REQUIRES_TOP_UP`, a request whose pins all belong to the refused provider (its allowlist, a `provider:model` or bare `eleven_*` model, or the voice id the refused request used); after `INSUFFICIENT_CREDITS`, any synthesis. The tool returns the first refusal again with one sentence that says it was not sent. Agents had sent every part of a long script after the first refusal.
+- An out-of-credit refusal says that every request that needs credit, including the remaining parts of a longer job, gets the same refusal until credit is added (ChatGPT: until the balance changes).
+- `OUTBOUND_RATE_LIMITED` gets its own next step: no call was placed, a new call fails the same way until a call in progress ends or `retryAfterSeconds` passes, and `sessions.list` shows the calls in progress. It replaces "Retry the Speko MCP request".
+- `voices.search` says that a row with `available_after_first_top_up: true` runs on Speko's keys only after the workspace's first top-up (not on ChatGPT).
+- Payment refusals no longer split workspaces between an "Add credit button" sentence and plain text: every workspace gets the top-up link as text. The button experiment ended with no lift.
+
 ## 0.2.79
 
 - `audio.synthesize` and `audio.transcribe` results give what the request cost when the platform reports it: `cost_usd`, `billed_quantity`, `billed_unit`, `rate` and `balance_after_usd`. A linked synthesis also says it in its text. A Router synthesis gives `billed_quantity` in characters and no cost. ChatGPT, which names no prices, gets none of these fields. Results from a platform that sends no usage are unchanged.

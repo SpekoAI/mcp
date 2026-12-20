@@ -30523,6 +30523,1902 @@
       ],
       "secretInputPaths": [],
       "secretOutputPaths": []
+    },
+    {
+      "id": "studio.projects.create",
+      "version": 1,
+      "description": "Create a Studio project. Including a script also requires speko:execute and starts a text import without paid AI casting. The importJob handle is a dispatch snapshot even on replay. For current status, poll studio.projects.get with projectId and importJob.jobId. On importError the project still exists. Check studio.projects.get first. If the script was not imported, call studio.imports.start with a new idempotencyKey, the returned projectId, source: { type: \"text\", text: <original script> } and cast: false to avoid paid AI casting. Returns the project link in projectUrl. Use a unique idempotencyKey per new request. To recover a lost reply, retry with the same key and arguments.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "script": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "result"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "projectUrl": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "title": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "importJob": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "operation"
+                      },
+                      "operationId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "queued",
+                          "running",
+                          "succeeded",
+                          "failed",
+                          "cancelled"
+                        ]
+                      },
+                      "progress": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "pollAfterMs": {
+                        "default": 1000,
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 60000
+                      },
+                      "projectUrl": {
+                        "type": "string"
+                      },
+                      "projectId": {
+                        "type": "string"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "operationId",
+                      "status",
+                      "pollAfterMs",
+                      "projectUrl",
+                      "projectId",
+                      "jobId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "importError": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "projectUrl",
+              "projectId",
+              "title",
+              "revision",
+              "updatedAt",
+              "importJob",
+              "importError"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceLinks": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "mimeType": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "uri",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceVersion": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "data",
+          "warnings",
+          "resourceLinks"
+        ],
+        "additionalProperties": false
+      },
+      "effect": "write",
+      "requiredScopes": [
+        "speko:write"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "required",
+      "execution": "sync",
+      "profiles": [
+        "customer"
+      ],
+      "secretInputPaths": [
+        "script"
+      ],
+      "secretOutputPaths": []
+    },
+    {
+      "id": "studio.projects.get",
+      "version": 1,
+      "description": "Read Studio lines, takes, checks, jobs and the project link (projectUrl). Poll a job with projectId and jobId. A successful render includes a fresh WAV link and expiresAt in jobs[0].output. Pass nextScriptCursor and nextJobCursor back as scriptCursor and jobCursor. A successful job may have failed lines. If outcomes.incomplete is true, some line IDs are unavailable. Pass outcomes.nextOffset as outcomeOffset with jobId to page through them. For verified audio, match each selectedTakeId to its take across pages. Require matchesText and check \"passed\". A null check means unchecked, even on a selected take. Append line text and takes at their offsets. Restart on revision change.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "scriptCursor": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "chapter": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "block": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "text": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "take": {
+                "$ref": "#/$defs/__schema0"
+              }
+            },
+            "required": [
+              "revision",
+              "chapter",
+              "block",
+              "text",
+              "take"
+            ],
+            "additionalProperties": false
+          },
+          "jobCursor": {
+            "type": "object",
+            "properties": {
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "jobId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "createdAt",
+              "jobId"
+            ],
+            "additionalProperties": false
+          },
+          "lineLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "takeLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "outcomeOffset": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "jobLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "result"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "projectUrl": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "title": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "jobs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "projectUrl": {
+                      "type": "string"
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "import",
+                        "take",
+                        "render"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ]
+                    },
+                    "progress": {
+                      "type": "number"
+                    },
+                    "done": {
+                      "$ref": "#/$defs/__schema0"
+                    },
+                    "total": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/__schema0"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "outcomes": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "incomplete": {
+                              "type": "boolean"
+                            },
+                            "counts": {
+                              "type": "object",
+                              "properties": {
+                                "done": {
+                                  "$ref": "#/$defs/__schema0"
+                                },
+                                "doneBefore": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/$defs/__schema0"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "listen": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/$defs/__schema0"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "failed": {
+                                  "$ref": "#/$defs/__schema0"
+                                },
+                                "skipped": {
+                                  "$ref": "#/$defs/__schema0"
+                                },
+                                "waiting": {
+                                  "$ref": "#/$defs/__schema0"
+                                }
+                              },
+                              "required": [
+                                "done",
+                                "doneBefore",
+                                "listen",
+                                "failed",
+                                "skipped",
+                                "waiting"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "lines": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "lineId": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "failed",
+                                      "skipped",
+                                      "waiting"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "lineId",
+                                  "status"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "nextOffset": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/__schema0"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "incomplete",
+                            "counts",
+                            "lines",
+                            "nextOffset"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "runningBlockId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "message": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "retryable": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "retryable"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "output": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "fileId": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "fileId",
+                            "url",
+                            "expiresAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "projectUrl",
+                    "jobId",
+                    "kind",
+                    "status",
+                    "progress",
+                    "done",
+                    "total",
+                    "outcomes",
+                    "runningBlockId",
+                    "message",
+                    "error",
+                    "output"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "chapters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "textOffset": {
+                            "$ref": "#/$defs/__schema0"
+                          },
+                          "character": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "voice": {
+                                "anyOf": [
+                                  {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "catalog"
+                                          },
+                                          "vendor": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 100
+                                          },
+                                          "voiceId": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 300
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "vendor",
+                                          "voiceId"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "saved"
+                                          },
+                                          "savedVoiceId": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 100
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "savedVoiceId"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "clone"
+                                          },
+                                          "cloneId": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 100
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "cloneId"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "voice"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "selectedTakeId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "takeOffset": {
+                            "$ref": "#/$defs/__schema0"
+                          },
+                          "takeCount": {
+                            "$ref": "#/$defs/__schema0"
+                          },
+                          "takes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "fileId": {
+                                  "type": "string"
+                                },
+                                "matchesText": {
+                                  "type": "boolean"
+                                },
+                                "durationUs": {
+                                  "type": "number"
+                                },
+                                "check": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "passed",
+                                        "failed",
+                                        "listen"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "wordErrorRate": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "fileId",
+                                "matchesText",
+                                "durationUs",
+                                "check",
+                                "wordErrorRate"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text",
+                          "textOffset",
+                          "character",
+                          "selectedTakeId",
+                          "takeOffset",
+                          "takeCount",
+                          "takes"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "lines"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "nextScriptCursor": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "revision": {
+                        "$ref": "#/$defs/__schema0"
+                      },
+                      "chapter": {
+                        "$ref": "#/$defs/__schema0"
+                      },
+                      "block": {
+                        "$ref": "#/$defs/__schema0"
+                      },
+                      "text": {
+                        "$ref": "#/$defs/__schema0"
+                      },
+                      "take": {
+                        "$ref": "#/$defs/__schema0"
+                      }
+                    },
+                    "required": [
+                      "revision",
+                      "chapter",
+                      "block",
+                      "text",
+                      "take"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nextJobCursor": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "createdAt",
+                      "jobId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "projectUrl",
+              "projectId",
+              "title",
+              "revision",
+              "updatedAt",
+              "jobs",
+              "chapters",
+              "nextScriptCursor",
+              "nextJobCursor"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceLinks": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "mimeType": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "uri",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceVersion": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "data",
+          "warnings",
+          "resourceLinks"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "effect": "read",
+      "requiredScopes": [
+        "speko:read"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "none",
+      "execution": "sync",
+      "profiles": [
+        "customer"
+      ],
+      "secretInputPaths": [],
+      "secretOutputPaths": [
+        "data.jobs.0.output.url"
+      ]
+    },
+    {
+      "id": "studio.projects.list",
+      "version": 1,
+      "description": "List Studio projects in this workspace, newest first. Each item includes its project link (projectUrl). Pass nextCursor as cursor for the next page.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "result"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "projectUrl": {
+                "type": "string"
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "projectUrl": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "projectUrl",
+                    "projectId",
+                    "title",
+                    "revision",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "projectUrl",
+              "projects",
+              "nextCursor"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceLinks": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "mimeType": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "uri",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceVersion": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "data",
+          "warnings",
+          "resourceLinks"
+        ],
+        "additionalProperties": false
+      },
+      "effect": "read",
+      "requiredScopes": [
+        "speko:read"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "none",
+      "execution": "sync",
+      "profiles": [
+        "customer"
+      ],
+      "secretInputPaths": [],
+      "secretOutputPaths": []
+    },
+    {
+      "id": "studio.lines.update",
+      "version": 1,
+      "description": "Replace either text or voice on one speech line at baseRevision. A change clears the selected take. On a revision conflict, read studio.projects.get again before submitting a new edit. Returns the project link in projectUrl. Use a unique idempotencyKey per new request. To recover a lost reply, retry with the same key and arguments.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "lineId": {
+            "$ref": "#/$defs/__schema1"
+          },
+          "baseRevision": {
+            "$ref": "#/$defs/__schema2"
+          },
+          "text": {
+            "$ref": "#/$defs/__schema3"
+          },
+          "voice": {
+            "$ref": "#/$defs/__schema4"
+          }
+        },
+        "required": [
+          "projectId",
+          "lineId",
+          "baseRevision"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "__schema1": {
+            "type": "string",
+            "pattern": "^blk_[0-9a-f]{16}$"
+          },
+          "__schema2": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "__schema3": {
+            "type": "string",
+            "maxLength": 1000000
+          },
+          "__schema4": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/__schema5"
+              },
+              {
+                "$ref": "#/$defs/__schema6"
+              },
+              {
+                "$ref": "#/$defs/__schema7"
+              }
+            ]
+          },
+          "__schema5": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "catalog"
+              },
+              "vendor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "voiceId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "type",
+              "vendor",
+              "voiceId"
+            ],
+            "additionalProperties": false
+          },
+          "__schema6": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "saved"
+              },
+              "savedVoiceId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "type",
+              "savedVoiceId"
+            ],
+            "additionalProperties": false
+          },
+          "__schema7": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "clone"
+              },
+              "cloneId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "type",
+              "cloneId"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "result"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "projectUrl": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "lineId": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "replayed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "projectUrl",
+              "projectId",
+              "lineId",
+              "revision",
+              "replayed"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceLinks": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "mimeType": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "uri",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceVersion": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "data",
+          "warnings",
+          "resourceLinks"
+        ],
+        "additionalProperties": false
+      },
+      "effect": "write",
+      "requiredScopes": [
+        "speko:write"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "required",
+      "execution": "sync",
+      "profiles": [
+        "customer"
+      ],
+      "secretInputPaths": [],
+      "secretOutputPaths": []
+    },
+    {
+      "id": "studio.imports.start",
+      "version": 1,
+      "description": "Import text or Markdown, a web page or a Studio file into a project. Documents become speech lines. AI casting finds characters and chapters by default but leaves voices unset. Set cast to false for plain narration without casting costs. Audio and video files become transcribed recording blocks. Managed AI casting and recording transcription cost the vendor price plus 5%. Returns the project link (projectUrl) and jobId. Poll studio.projects.get with projectId and jobId. Use a unique idempotencyKey per new request. To recover a lost reply, retry with the same key and arguments.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "text"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000000
+                  },
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "markdown"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "type",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "url"
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "format": "uri"
+                  }
+                },
+                "required": [
+                  "type",
+                  "url"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "file"
+                  },
+                  "fileId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "fileId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "cast": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "projectId",
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "operation"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "pollAfterMs": {
+            "default": 1000,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 60000
+          },
+          "projectUrl": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "kind",
+          "operationId",
+          "status",
+          "pollAfterMs",
+          "projectUrl",
+          "projectId",
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "effect": "execute",
+      "requiredScopes": [
+        "speko:execute"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "required",
+      "execution": "operation",
+      "profiles": [
+        "customer"
+      ],
+      "secretInputPaths": [],
+      "secretOutputPaths": []
+    },
+    {
+      "id": "studio.takes.make",
+      "version": 1,
+      "description": "Generate speech for selected lines (blockIds), a chapter or the whole project. Managed synthesis and checks cost the vendor price plus 5% for kept audio. Discarded attempts are not charged. Supply voice to override character voices or when none are set. The model field selects the first TTS model. Transcription checks are best effort. A word error rate above 0.10 can trigger another attempt, up to three in total. Even an unchecked take (check is null) can be selected and billed. Before calling audio verified, match each selectedTakeId to its take across pages and require matchesText and check \"passed\". After STUDIO_WAITING_FOR_CREDITS, a replay returns the original job. A new job can charge completed lines again. Once funded, poll the original job and page through outcomes.lines using outcomes.nextOffset as outcomeOffset. If outcomes.incomplete is true, reconcile missing lines first. Start a new job with a fresh key only for confirmed waiting line IDs using scope {type: \"blocks\", blockIds: [...]}. Returns the project link (projectUrl) and jobId. Poll studio.projects.get with projectId and jobId. Use a unique idempotencyKey per new request. To recover a lost reply, retry with the same key and arguments.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "blocks"
+                  },
+                  "blockIds": {
+                    "minItems": 1,
+                    "maxItems": 10000,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "blockIds"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "chapter"
+                  },
+                  "chapterId": {
+                    "type": "string",
+                    "pattern": "^chp_[0-9a-f]{16}$"
+                  }
+                },
+                "required": [
+                  "type",
+                  "chapterId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "project"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "voice": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "catalog"
+                  },
+                  "vendor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "voiceId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "type",
+                  "vendor",
+                  "voiceId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "saved"
+                  },
+                  "savedVoiceId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "savedVoiceId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "clone"
+                  },
+                  "cloneId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "cloneId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "projectId",
+          "scope"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "type": "string",
+            "pattern": "^blk_[0-9a-f]{16}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "operation"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "pollAfterMs": {
+            "default": 1000,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 60000
+          },
+          "projectUrl": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "kind",
+          "operationId",
+          "status",
+          "pollAfterMs",
+          "projectUrl",
+          "projectId",
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "effect": "execute",
+      "requiredScopes": [
+        "speko:execute"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "required",
+      "execution": "operation",
+      "profiles": [
+        "customer"
+      ],
+      "secretInputPaths": [],
+      "secretOutputPaths": []
+    },
+    {
+      "id": "studio.renders.join",
+      "version": 1,
+      "description": "Export a WAV with selectedTakes set to true for script order and pauses between lines, or supply fileIds for up to 500 ordered WAV parts. Repeated IDs repeat the audio. Set truePeakDbtp and exactly one of targetLufs or targetRmsDb for the whole file. RMS requires a peak of -3 dBTP or lower. Poll the completed render for a fresh download link. Returns the project link (projectUrl) and jobId. Poll studio.projects.get with projectId and jobId. Use a unique idempotencyKey per new request. To recover a lost reply, retry with the same key and arguments.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "selectedTakes": {
+            "$ref": "#/$defs/__schema1"
+          },
+          "fileIds": {
+            "$ref": "#/$defs/__schema2"
+          },
+          "targetLufs": {
+            "$ref": "#/$defs/__schema4"
+          },
+          "targetRmsDb": {
+            "$ref": "#/$defs/__schema5"
+          },
+          "truePeakDbtp": {
+            "$ref": "#/$defs/__schema6"
+          }
+        },
+        "required": [
+          "projectId",
+          "truePeakDbtp"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,160}$"
+          },
+          "__schema1": {
+            "type": "boolean",
+            "const": true
+          },
+          "__schema2": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/__schema3"
+            }
+          },
+          "__schema3": {
+            "type": "string",
+            "pattern": "^sfile_[A-Za-z0-9_-]{1,154}$"
+          },
+          "__schema4": {
+            "type": "number",
+            "minimum": -70,
+            "maximum": -5
+          },
+          "__schema5": {
+            "type": "number",
+            "minimum": -23,
+            "maximum": -18
+          },
+          "__schema6": {
+            "type": "number",
+            "minimum": -9,
+            "maximum": 0
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "operation"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "pollAfterMs": {
+            "default": 1000,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 60000
+          },
+          "projectUrl": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "kind",
+          "operationId",
+          "status",
+          "pollAfterMs",
+          "projectUrl",
+          "projectId",
+          "jobId"
+        ],
+        "additionalProperties": false
+      },
+      "effect": "execute",
+      "requiredScopes": [
+        "speko:execute"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "required",
+      "execution": "operation",
+      "profiles": [
+        "customer"
+      ],
+      "secretInputPaths": [],
+      "secretOutputPaths": []
     }
   ],
   "legacyMcpActionIds": [

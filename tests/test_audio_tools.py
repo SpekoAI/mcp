@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import importlib.util
 import json
 import logging
 import socket
@@ -27,7 +28,8 @@ from fastmcp.exceptions import NotFoundError, ToolError
 
 import spekoai_mcp.action_tools as action_tools
 import spekoai_mcp.http_client as http_client
-from spekoai_mcp.action_manifest import action_entries
+from spekoai_mcp import profiles, server
+from spekoai_mcp.action_manifest import action_entries, action_manifest
 from spekoai_mcp.apps import AUDIO_PLAYER_URI, OPENAI_TEMPLATE_META_KEY
 from spekoai_mcp.http_client import SpekoRawResponse
 from spekoai_mcp.profiles import (
@@ -1563,6 +1565,36 @@ async def test_connector_profile_refuses_to_call_synthesis(
         await create_server().call_tool(
             "audio.synthesize", {"body": {"text": "hi", "intent": {"language": "en"}}}
         )
+
+
+async def test_studio_stays_off_connector_and_builder_even_with_every_profile_tag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = "studio.test.generate"
+    entries = action_entries()
+    studio = {**entries[0], "id": name, "profiles": ["default", *profiles.KNOWN_PROFILES]}
+    control = {**studio, "id": "example.test.generate"}
+    monkeypatch.setitem(action_manifest(), "actions", [*entries, studio, control])
+
+    # Build the import-time profile sets in isolation and install that middleware on the server.
+    spec = profiles.__spec__
+    assert spec and spec.loader
+    policy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(policy)
+    monkeypatch.setattr(server, "ToolProfileMiddleware", policy.ToolProfileMiddleware)
+
+    for profile in (CONNECTOR_PROFILE, profiles.BUILDER_PROFILE):
+        _force_deployment_profile(monkeypatch, profile)
+        mcp = create_server()
+        names = {tool.name for tool in await mcp.list_tools()}
+        assert control["id"] in names, "the server must see the added manifest entries"
+        assert name not in names
+        assert not policy.profile_serves_tool(name, profile)
+        with pytest.raises(NotFoundError, match="Unknown tool"):
+            await mcp.call_tool(name, {})
+
+    _force_deployment_profile(monkeypatch, profiles.CUSTOMER_PROFILE)
+    assert name in {tool.name for tool in await create_server().list_tools()}
 
 
 async def test_default_profile_still_exposes_synthesis(monkeypatch: pytest.MonkeyPatch) -> None:

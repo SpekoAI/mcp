@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import html
+import json
 import logging
 import re
 from types import SimpleNamespace
 from uuid import UUID
 
+import httpx
 import pytest
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.auth import AccessToken, MultiAuth, RemoteAuthProvider, TokenVerifier
 from starlette.testclient import TestClient
 
 import spekoai_mcp.http_client as http_client
-from spekoai_mcp import __version__
+from spekoai_mcp import __version__, profiles
 from spekoai_mcp.action_tools import ACTION_TOOL_NAMES
 from spekoai_mcp.apps import CONNECT_URI
 from spekoai_mcp.docs_tools import DOCS_TOOL_NAMES
@@ -914,3 +916,147 @@ def test_mcp_allows_post_only(method: str) -> None:
     assert response.status_code == 405
     assert response.headers["allow"] == "POST"
     assert response.headers["content-type"].startswith("application/json")
+
+
+_STUDIO_SCOPES = {
+    "studio.projects.create": "speko:write",
+    "studio.projects.get": "speko:read",
+    "studio.projects.list": "speko:read",
+    "studio.lines.update": "speko:write",
+    "studio.imports.start": "speko:execute",
+    "studio.takes.make": "speko:execute",
+    "studio.renders.join": "speko:execute",
+}
+
+
+class StudioVerifier(TokenVerifier):
+    async def verify_token(self, token: str) -> AccessToken | None:
+        claims = {"auth_method": "api_key"} if token.startswith("sk_") else {"sub": "user_1"}
+        return AccessToken(
+            token=token,
+            client_id="studio-test",
+            scopes=sorted(set(_STUDIO_SCOPES.values())),
+            claims=claims,
+        )
+
+
+@pytest.mark.parametrize("token", ["sk_valid", "oauth_valid"])
+def test_studio_customer_tools_relay_over_http(monkeypatch: pytest.MonkeyPatch, token: str) -> None:
+    monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, "customer")
+    monkeypatch.setenv("SPEKOAI_MCP_DELEGATION_SECRET", "test-only-" * 4)
+    calls: list[httpx.Request] = []
+    project = {"projectId": "sproj_0123456789abcdef"}
+    url = f"https://dashboard.test/studio/projects/{project['projectId']}"
+    job_id = "00000000-0000-4000-8000-000000000001"
+    inputs = {
+        "studio.projects.create": {"script": "Hello."},
+        "studio.projects.get": {**project, "jobId": job_id},
+        "studio.projects.list": {},
+        "studio.lines.update": {
+            **project, "lineId": "blk_0123456789abcdef", "baseRevision": 1, "text": "Hi."
+        },
+        "studio.imports.start": {
+            **project, "source": {"type": "text", "text": "Hello."}, "cast": False
+        },
+        "studio.takes.make": {**project, "scope": {"type": "project"}},
+        "studio.renders.join": {
+            **project, "selectedTakes": True, "targetLufs": -16, "truePeakDbtp": -1
+        },
+    }
+
+    def platform(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if _STUDIO_SCOPES[request.headers["X-Speko-Action-Id"]] == "speko:execute":
+            return httpx.Response(200, json={
+                **project, "kind": "operation", "jobId": job_id, "operationId": job_id,
+                "status": "queued", "pollAfterMs": 2000, "projectUrl": url,
+            })
+        return httpx.Response(200, json={
+            "kind": "result", "data": {**project, "projectUrl": url},
+            "warnings": [], "resourceLinks": [],
+        })
+
+    monkeypatch.setattr(http_client, "_TEST_TRANSPORT", httpx.MockTransport(platform))
+    with TestClient(create_app(auth=StudioVerifier())) as client:
+        listing = client.post(
+            MCP_PATH,
+            headers=modern_headers("tools/list", token=token),
+            json=modern_request("tools/list"),
+        ).json()["result"]["tools"]
+        studio = {t["name"]: t for t in listing if t["name"].startswith("studio.")}
+        assert studio.keys() == inputs.keys() == _STUDIO_SCOPES.keys()
+        for name, body in inputs.items():
+            writes = _STUDIO_SCOPES[name] != "speko:read"
+            schema = studio[name]["inputSchema"]
+            assert schema["type"] == "object"
+            assert ("idempotencyKey" in schema.get("required", [])) is writes
+            key = f"retry-{name}" if writes else None
+            arguments = {**body, "idempotencyKey": key} if writes else body
+            for _ in range(2 if writes else 1):
+                before = len(calls)
+                result = client.post(
+                    MCP_PATH,
+                    headers={**modern_headers("tools/call", token=token), "Mcp-Name": name},
+                    json=modern_request("tools/call", {"name": name, "arguments": arguments}),
+                ).json()["result"]
+                assert not result.get("isError"), result
+                assert url in result["content"][0]["text"]
+                assert len(calls) == before + 1
+                request = calls[-1]
+                assert request.method == "POST"
+                assert request.url.path == f"/v1/actions/{name}"
+                assert request.headers["X-Speko-Source"] == "mcp"
+                assert request.headers["X-Speko-MCP-Profile"] == "customer"
+                assert request.headers["X-Speko-Action-Id"] == name
+                assert request.headers.get("Idempotency-Key") == key
+                assert json.loads(request.content) == body
+                bearer = request.headers["Authorization"]
+                if token.startswith("sk_"):
+                    assert bearer == f"Bearer {token}"
+                else:
+                    assert bearer.startswith("Bearer ") and token not in bearer
+
+
+@pytest.mark.parametrize("profile", [None, *sorted(profiles.KNOWN_PROFILES)])
+async def test_studio_profile_access(monkeypatch: pytest.MonkeyPatch, profile: str | None) -> None:
+    if profile is None:
+        monkeypatch.delenv(DEFAULT_PROFILE_ENV_VAR, raising=False)
+    else:
+        monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, profile)
+    mcp = create_server()
+    names = {t.name for t in await mcp.list_tools() if t.name.startswith("studio.")}
+    served = profile == "customer"
+    assert names == (set(_STUDIO_SCOPES) if served else set())
+    for name in _STUDIO_SCOPES:
+        assert profiles.profile_serves_tool(name, profile) is served
+        if not served:
+            with pytest.raises(NotFoundError, match="Unknown tool"):
+                await mcp.call_tool(name, {"idempotencyKey": "test-key"})
+
+
+@pytest.mark.parametrize("auth_method", ["api_key", "oauth"])
+@pytest.mark.parametrize("scope", ["speko:read", "speko:write", "speko:execute", "openid", None])
+async def test_studio_requires_the_granted_scope(
+    monkeypatch: pytest.MonkeyPatch, auth_method: str, scope: str | None
+) -> None:
+    monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, "customer")
+    token = SimpleNamespace(scopes=[scope] if scope else [], claims={"auth_method": auth_method})
+    monkeypatch.setattr(profiles, "get_access_token", lambda: token)
+    mcp = create_server()
+    listed = {t.name for t in await mcp.list_tools() if t.name.startswith("studio.")}
+    assert listed == {name for name, required in _STUDIO_SCOPES.items() if scope == required}
+    for name in _STUDIO_SCOPES.keys() - listed:
+        with pytest.raises(NotFoundError, match="Unknown tool"):
+            await mcp.call_tool(name, {"idempotencyKey": "test-key"})
+
+
+@pytest.mark.parametrize("key", [None, "", "a" * 201, "a\nb", 1])
+async def test_studio_never_invents_or_truncates_a_retry_key(
+    monkeypatch: pytest.MonkeyPatch, key: object
+) -> None:
+    monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, "customer")
+    args = {"projectId": "sproj_0123456789abcdef", "scope": {"type": "project"}}
+    if key is not None:
+        args["idempotencyKey"] = key
+    with pytest.raises(ToolError, match="idempotencyKey"):
+        await create_server().call_tool("studio.takes.make", args)

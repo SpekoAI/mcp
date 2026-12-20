@@ -93,7 +93,10 @@ async def test_every_advertised_tool_answers_in_the_text_block(
             await mcp.get_tool(tool.name), ManifestActionTool
         ):
             continue
-        res = await (await mcp.get_tool(tool.name)).run({})
+        args = {}
+        if "idempotencyKey" in tool.parameters.get("required", []):
+            args["idempotencyKey"] = "test-retry"
+        res = await (await mcp.get_tool(tool.name)).run(args)
         text = " ".join(c.text for c in res.content if hasattr(c, "text"))
         assert SENTINEL in text, (
             f"{tool.name} answered with {text[:80]!r} — a text-only host "
