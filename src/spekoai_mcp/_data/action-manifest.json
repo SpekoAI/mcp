@@ -7071,6 +7071,23 @@
                         },
                         "model": {
                           "type": "string"
+                        },
+                        "reasoningEffort": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "minimal",
+                            "low",
+                            "medium",
+                            "high",
+                            "xhigh"
+                          ]
+                        },
+                        "backendModel": {
+                          "type": "string"
+                        },
+                        "backendInputAudio": {
+                          "type": "boolean"
                         }
                       },
                       "additionalProperties": false
@@ -8019,6 +8036,23 @@
                       },
                       "model": {
                         "type": "string"
+                      },
+                      "reasoningEffort": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh"
+                        ]
+                      },
+                      "backendModel": {
+                        "type": "string"
+                      },
+                      "backendInputAudio": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -9157,6 +9191,23 @@
                           },
                           "model": {
                             "type": "string"
+                          },
+                          "reasoningEffort": {
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "minimal",
+                              "low",
+                              "medium",
+                              "high",
+                              "xhigh"
+                            ]
+                          },
+                          "backendModel": {
+                            "type": "string"
+                          },
+                          "backendInputAudio": {
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false

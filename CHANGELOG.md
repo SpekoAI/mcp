@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `agents.update` documents `llmOptions.backendModel` and `llmOptions.backendInputAudio` for GPT-Live agents, and `agents.get` / `agents.list` return them and `llmOptions.reasoningEffort`.
+
 ## 0.2.80
 
 - `audio.synthesize` does not send a request that the same refusal covers within 90 seconds: after `PROVIDER_REQUIRES_TOP_UP`, a request whose pins all belong to the refused provider (its allowlist, a `provider:model` or bare `eleven_*` model, or the voice id the refused request used); after `INSUFFICIENT_CREDITS`, any synthesis. The tool returns the first refusal again with one sentence that says it was not sent. Agents had sent every part of a long script after the first refusal.
