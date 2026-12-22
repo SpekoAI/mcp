@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import logging
@@ -1060,3 +1061,66 @@ async def test_studio_never_invents_or_truncates_a_retry_key(
         args["idempotencyKey"] = key
     with pytest.raises(ToolError, match="idempotencyKey"):
         await create_server().call_tool("studio.takes.make", args)
+
+
+# The real gate, captured at import: the autouse `studio_on` fixture patches the
+# module attribute the middleware calls.
+_real_session_has_studio = profiles.session_has_studio
+
+
+async def test_studio_tools_are_not_listed_without_studio(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, "customer")
+
+    async def off() -> bool:
+        return False
+
+    monkeypatch.setattr(profiles, "session_has_studio", off)
+    names = {t.name for t in await create_server().list_tools()}
+    assert not {name for name in names if name.startswith("studio.")}
+    assert "capabilities.search" in names
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ({"features": {"studio": {"enabled": True}}}, True),
+        ({"features": {"studio": {"enabled": False}}}, False),
+        ({"features": {}}, False),
+        ({}, False),
+        (http_client.SpekoApiError(503, "Unavailable"), False),
+    ],
+)
+async def test_session_has_studio_reads_the_workspace_and_fails_closed(
+    monkeypatch: pytest.MonkeyPatch, reply: object, expected: bool
+) -> None:
+    token = SimpleNamespace(scopes=["speko:read"], claims={"sub": "user_1"})
+    monkeypatch.setattr(profiles, "get_access_token", lambda: token)
+
+    async def organization(method: str, path: str, body: object = None) -> object:
+        assert (method, path) == ("GET", "/v1/organization")
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(http_client, "call_speko_api", organization)
+    assert await _real_session_has_studio() is expected
+
+
+async def test_session_has_studio_hides_studio_after_its_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = SimpleNamespace(scopes=["speko:read"], claims={"sub": "user_1"})
+    monkeypatch.setattr(profiles, "get_access_token", lambda: token)
+    monkeypatch.setattr(profiles, "STUDIO_LOOKUP_DEADLINE_S", 0.01)
+
+    async def slow(method: str, path: str, body: object = None) -> object:
+        await asyncio.sleep(5)
+        return {"features": {"studio": {"enabled": True}}}
+
+    monkeypatch.setattr(http_client, "call_speko_api", slow)
+    assert await _real_session_has_studio() is False
+
+
+async def test_session_has_studio_is_off_without_a_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(profiles, "get_access_token", lambda: None)
+    assert await _real_session_has_studio() is False

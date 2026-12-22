@@ -77,3 +77,18 @@ def ensure_docs_synced() -> None:
         _index.cache_clear()
     except ImportError:
         pass
+
+
+@pytest.fixture(autouse=True)
+def studio_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Studio is a per-workspace launch gate (`profiles.session_has_studio`).
+
+    Tests see it on, as a workspace that has Studio would; a test of the gate
+    itself patches it off or calls the real function.
+    """
+    from spekoai_mcp import profiles
+
+    async def on() -> bool:
+        return True
+
+    monkeypatch.setattr(profiles, "session_has_studio", on)

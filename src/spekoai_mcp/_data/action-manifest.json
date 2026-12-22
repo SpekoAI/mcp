@@ -2074,6 +2074,12 @@
                       "enabled": false
                     },
                     "$ref": "#/$defs/__schema0"
+                  },
+                  "studio": {
+                    "default": {
+                      "enabled": false
+                    },
+                    "$ref": "#/$defs/__schema0"
                   }
                 },
                 "required": [
@@ -2090,7 +2096,8 @@
                   "agentsByok",
                   "sharedOutboundCallerId",
                   "whatsappCalling",
-                  "monthlyPlans"
+                  "monthlyPlans",
+                  "studio"
                 ],
                 "additionalProperties": false
               }

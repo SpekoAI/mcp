@@ -1581,6 +1581,7 @@ async def test_studio_stays_off_connector_and_builder_even_with_every_profile_ta
     assert spec and spec.loader
     policy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(policy)
+    monkeypatch.setattr(policy, "session_has_studio", profiles.session_has_studio)
     monkeypatch.setattr(server, "ToolProfileMiddleware", policy.ToolProfileMiddleware)
 
     for profile in (CONNECTOR_PROFILE, profiles.BUILDER_PROFILE):

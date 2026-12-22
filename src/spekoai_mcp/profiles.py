@@ -33,6 +33,7 @@ Design constraints (see platform issue #1169):
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Sequence
 
@@ -127,6 +128,33 @@ def session_granted_scopes() -> frozenset[str] | None:
     if not any(scope.startswith("speko:") for scope in granted):
         return None
     return granted
+
+
+# A slow organization read must not stall tools/list; past this, Studio is hidden.
+STUDIO_LOOKUP_DEADLINE_S = 2.0
+
+
+async def session_has_studio() -> bool:
+    """Whether Studio is on for the session's workspace.
+
+    Studio is a per-workspace launch gate on the Platform
+    (`features.studio.enabled` on `GET /v1/organization`), which refuses the
+    `studio.*` actions as unknown when it is off. Fails closed: no token, a
+    failed request or a missing field all hide Studio.
+    """
+    if get_access_token() is None:
+        return False
+    from spekoai_mcp.http_client import call_speko_api
+
+    try:
+        organization = await asyncio.wait_for(
+            call_speko_api("GET", "/v1/organization"), STUDIO_LOOKUP_DEADLINE_S
+        )
+    except Exception:
+        return False
+    features = organization.get("features")
+    studio = features.get("studio") if isinstance(features, dict) else None
+    return isinstance(studio, dict) and studio.get("enabled") is True
 
 
 def session_has_scopes_for(name: str) -> bool:
@@ -997,7 +1025,14 @@ class ToolProfileMiddleware(Middleware):
         # A tool whose action needs a scope the grant lacks only answers 403, so
         # it is not listed. A call still reaches the Platform, whose refusal
         # says which scope to grant.
-        return [tool for tool in tools if session_has_scopes_for(tool.name)]
+        tools = [tool for tool in tools if session_has_scopes_for(tool.name)]
+        # Studio tools are listed only where the workspace has Studio; the
+        # Platform answers them as unknown elsewhere. One request, and only
+        # when a Studio tool would otherwise be listed.
+        if any(tool.name.startswith(_STUDIO_PREFIX) for tool in tools):
+            if not await session_has_studio():
+                tools = [tool for tool in tools if not tool.name.startswith(_STUDIO_PREFIX)]
+        return tools
 
     async def on_call_tool(
         self,
