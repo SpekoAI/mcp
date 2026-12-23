@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In Claude Code, the server instructions say when the Speko team has replied to a support ticket the user has not read, so the user hears about it at the start of a session, before any Speko tool runs. Other clients get the same instructions as before. The check takes at most 1.5 seconds and a failure only drops the notice.
+- New `ticket` prompt (`/mcp__speko__ticket` in Claude Code): shows the team's latest reply and sends an answer after the user confirms it.
 - The speech player plays in ChatGPT. ChatGPT's policy (`media-src 'self'`) refuses the `data:` and `blob:` audio the player used, so it now falls back to Web Audio with its own Play button and seek bar.
 - The speech player's Download button works in hosts that block downloads from the frame: it asks the host to save the file (`ui/download-file`) or, where the host does not support that, opens the signed link. The player's URI is now `ui://speko/audio-player-v2.html`, because ChatGPT caches a view by URI; the old URI serves the same player.
 

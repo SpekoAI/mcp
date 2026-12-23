@@ -12,7 +12,7 @@ async def test_prompts_are_advertised() -> None:
     mcp = create_server()
     names = {prompt.name for prompt in await mcp.list_prompts()}
 
-    assert names == {"scaffold_project", "migrate_voice_agent"}
+    assert names == {"scaffold_project", "migrate_voice_agent", "ticket"}
 
 
 async def test_migrate_voice_agent_renders_vapi_guide_and_parse_tool() -> None:

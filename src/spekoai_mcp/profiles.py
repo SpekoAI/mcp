@@ -922,6 +922,7 @@ APP_RESOURCE_TOOLS: dict[str, str] = {
 # The tools each prompt sends the model to. A prompt is listed and gettable
 # only where its profile serves all of them.
 PROMPT_REQUIRED_TOOLS: dict[str, tuple[str, ...]] = {
+    "ticket": ("support.ticket.list", "support.ticket.get", "support.ticket.reply"),
     "scaffold_project": ("docs.search",),
     "migrate_voice_agent": (
         "migration.workspace.inspect",
@@ -940,6 +941,8 @@ PROMPT_REQUIRED_TOOLS: dict[str, tuple[str, ...]] = {
 # what the plugin does (plugin guidelines 6.1).
 PROMPT_WITHHELD_PROFILES: dict[str, frozenset[str]] = {
     "scaffold_project": frozenset({CHATGPT_PROFILE}),
+    # Its published listing has no such command, and ChatGPT shows no prompts.
+    "ticket": frozenset({CHATGPT_PROFILE}),
 }
 
 

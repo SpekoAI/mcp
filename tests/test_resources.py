@@ -112,6 +112,7 @@ async def test_unknown_slug_raises_resource_error() -> None:
 
 # Every argument combination a prompt accepts, so each scaffold variant renders.
 _PROMPT_ARGUMENTS = {
+    "ticket": [{}],
     "scaffold_project": [
         {"scenario": "voice_conversation"},
         {"scenario": "livekit_agent"},

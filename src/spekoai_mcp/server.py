@@ -64,6 +64,7 @@ from spekoai_mcp.setup_tools import (
     register_setup_tools,
 )
 from spekoai_mcp.support_handoff import SupportHandoffMiddleware
+from spekoai_mcp.support_reply_notice import SupportReplyNoticeMiddleware
 from spekoai_mcp.tool_error_log import (
     ToolErrorLogMiddleware,
     install_expected_tool_error_filter,
@@ -438,6 +439,7 @@ def create_server(auth: AuthProvider | None = None) -> FastMCP:
     mcp.add_middleware(ToolProfileMiddleware())
     mcp.add_middleware(CreditExhaustedMiddleware())
     mcp.add_middleware(SupportHandoffMiddleware())
+    mcp.add_middleware(SupportReplyNoticeMiddleware())
     mcp.add_middleware(ArgumentShapeMiddleware())
     # Innermost, so it logs the tool's own failure before the credit/support
     # rewrites above lengthen the message.

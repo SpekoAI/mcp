@@ -253,6 +253,7 @@ async def test_default_resources_and_prompts_are_unchanged(
     assert {p.name for p in await mcp.list_prompts()} == {
         "scaffold_project",
         "migrate_voice_agent",
+        "ticket",
     }
     assert (await mcp.read_resource(TOP_UP_URI)).contents
 
