@@ -484,6 +484,7 @@ async def test_synthesize_raises_a_router_provider_error_rather_than_retrying(
 
 # --- linked synthesis (`delivery: 'link'`) ---------------------------------
 
+SHORT_URL = "https://api.speko.dev/audio/d/" + "a" * 32
 SIGNED_URL = (
     "https://storage.googleapis.com/speko-action-media/org_1/abc/speech.wav"
     "?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Signature=deadbeef"
@@ -552,6 +553,92 @@ async def test_linked_synthesis_puts_the_url_in_the_text_and_keeps_small_audio(
     }
 
 
+async def test_short_link_plays_inline_but_only_the_short_url_reaches_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wav = action_tools._pcm_to_wav(PCM, 24000)
+    real_client = httpx.AsyncClient
+    requested = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if str(request.url) == SHORT_URL:
+            return httpx.Response(302, headers={"location": SIGNED_URL})
+        return httpx.Response(200, content=wav)
+
+    def client(**kwargs: Any) -> httpx.AsyncClient:
+        return real_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(action_tools.httpx, "AsyncClient", client)
+    _platform_returning(monkeypatch, _link_response(url=SHORT_URL, sizeBytes=len(wav)))
+    out = await action_tools.synthesize_speech({"text": "hi", "intent": {"language": "en"}})
+    assert requested == [SHORT_URL, SIGNED_URL]
+    assert out.structured_content["audio_base64"] == base64.b64encode(wav).decode("ascii")
+    assert out.structured_content["url"] == SHORT_URL
+    assert SHORT_URL in out.content[0].text
+    assert "X-Goog-" not in out.content[0].text
+
+
+@pytest.mark.parametrize("location", ["https://storage.googleapis.com.evil.test/a", SIGNED_URL])
+async def test_inline_audio_refuses_foreign_or_additional_redirects(
+    monkeypatch: pytest.MonkeyPatch, location: str
+) -> None:
+    real_client = httpx.AsyncClient
+    requested = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        return httpx.Response(302, headers={"location": location})
+
+    def client(**kwargs: Any) -> httpx.AsyncClient:
+        return real_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(action_tools.httpx, "AsyncClient", client)
+    assert await action_tools._download_synthesized_audio(SHORT_URL) is None
+    assert requested == ([SHORT_URL, SIGNED_URL] if location == SIGNED_URL else [SHORT_URL])
+
+
+async def test_expired_short_link_points_back_to_the_stored_synthesis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _force_deployment_profile(monkeypatch, None)
+    monkeypatch.setattr(action_tools.socket, "getaddrinfo", _public_getaddrinfo)
+    monkeypatch.setattr(
+        action_tools.httpx, "AsyncClient", _client_returning(_FakeStream(status_code=410))
+    )
+    with pytest.raises(ToolError, match="audio.synthesis.get") as error:
+        await action_tools._fetch_audio(SHORT_URL)
+    assert SHORT_URL not in str(error.value)
+
+
+@pytest.mark.parametrize("size", [48_044, 10**9])
+async def test_unavailable_short_link_keeps_the_id_and_hides_the_fallback_url(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    synthesis_id = "0b6f3c1e-9a52-4c1d-8e2f-3a4b5c6d7e8f"
+    raw = _link_response(id=synthesis_id, sizeBytes=size, shortLinkUnavailable=True)
+
+    async def refresh(clip_id: str) -> dict[str, Any]:
+        assert clip_id == synthesis_id
+        return json.loads(raw.content)
+
+    async def download(url: str) -> bytes:
+        assert url == SIGNED_URL
+        return b"RIFF-clip"
+
+    monkeypatch.setattr(action_tools, "_fresh_synthesis_link", refresh)
+    monkeypatch.setattr(action_tools, "_download_synthesized_audio", download)
+    first = await action_tools._linked_synthesis_result(raw.content)
+    refreshed = await action_tools.get_synthesis_link(synthesis_id)
+    for out in (first, refreshed):
+        assert out.structured_content["synthesis_id"] == synthesis_id
+        assert out.structured_content["short_link_unavailable"]
+        assert "url" not in out.structured_content
+        assert ("audio_base64" in out.structured_content) == (size == 48_044)
+        assert SIGNED_URL not in out.content[0].text
+        assert f"audio.synthesis.get with synthesis_id '{synthesis_id}'" in out.content[0].text
+
+
 async def test_linked_synthesis_names_its_id_and_the_way_back_to_the_audio(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -575,14 +662,14 @@ async def test_synthesis_get_re_signs_without_synthesizing_again(
         seen.append((method, path))
         return {
             "id": synthesis_id,
-            "url": SIGNED_URL,
+            "url": SHORT_URL,
             "expiresAt": "2026-11-09T12:15:00.000Z",
             "contentType": "audio/wav",
             "sizeBytes": 48_044,
         }
 
     async def fake_download(url: str) -> bytes:
-        assert url == SIGNED_URL
+        assert url == SHORT_URL
         return b"RIFF-clip"
 
     monkeypatch.setattr(http_client, "call_speko_api", fake_api)
@@ -593,14 +680,14 @@ async def test_synthesis_get_re_signs_without_synthesizing_again(
     assert seen == [("GET", f"/v1/synthesize/{synthesis_id}/link")]
     assert out.structured_content == {
         "synthesis_id": synthesis_id,
-        "url": SIGNED_URL,
+        "url": SHORT_URL,
         "expires_at": "2026-11-09T12:15:00.000Z",
         "content_type": "audio/wav",
         "size_bytes": 48_044,
         # Every client, not only Claude Code: the bundled player reads it.
         "audio_base64": base64.b64encode(b"RIFF-clip").decode("ascii"),
     }
-    assert SIGNED_URL in out.content[0].text
+    assert SHORT_URL in out.content[0].text
     assert "audio_base64" not in out.content[0].text
 
 

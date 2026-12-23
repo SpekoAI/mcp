@@ -38,6 +38,7 @@ MAX_MESSAGE_CHARS = 300
 
 # A signed recording URL's query string is a credential (see __main__'s httpx
 # level), and Platform messages can echo URLs back. Keep the host and path.
+_AUDIO_TOKEN = re.compile(r"/audio/d/[a-z0-9_-]+", re.IGNORECASE)
 _URL_QUERY = re.compile(r"(https?://[^\s?#]+)[?#][^\s]*", re.IGNORECASE)
 # A dialed number next to a workspace id is personal data. Keep the last four
 # digits so a support thread can still be matched to a line.
@@ -141,6 +142,7 @@ def log_tool_error(tool: str, exc: BaseException) -> None:
 
 def safe_message(message: str) -> str:
     text = " ".join(message.split())
+    text = _AUDIO_TOKEN.sub("/audio/d/[redacted]", text)
     text = _URL_QUERY.sub(r"\1?[redacted]", text)
     text = _E164.sub(lambda m: f"+***{m.group(0)[-4:]}", text)
     if len(text) > MAX_MESSAGE_CHARS:

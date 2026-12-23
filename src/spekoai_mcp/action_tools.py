@@ -1609,6 +1609,19 @@ def _router_audio_fits_inline(router_payload: dict[str, Any]) -> bool:
 _LINKED_SYNTHESIS_TIMEOUT_S = 285.0
 
 
+def _stored_without_short_link(payload: dict[str, Any], usage_line: str = "") -> ToolResult:
+    """Keep the synthesis ID and any inline bytes. Never send the fallback URL to the host."""
+    payload.pop("url")
+    payload.pop("expires_at")
+    payload["short_link_unavailable"] = True
+    text = (
+        f"{usage_line}The audio is stored but a download link is temporarily unavailable. "
+        f"Retry audio.synthesis.get with synthesis_id '{payload['synthesis_id']}' "
+        "soon. Audio is kept about 24 hours from synthesis. Retrieving it is free."
+    )
+    return result(payload, text=text, summary_only=True)
+
+
 async def _linked_synthesis_result(content: bytes) -> ToolResult:
     """The result for a `/v1/synthesize` answer with `delivery: 'link'`."""
     try:
@@ -1648,6 +1661,9 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
     )
     if audio:
         payload["audio_base64"] = base64.b64encode(audio).decode("ascii")
+
+    if link.get("shortLinkUnavailable") and "synthesis_id" in payload:
+        return _stored_without_short_link(payload, _usage_line(usage))
 
     if isinstance(duration, int | float):
         length = f"{duration:.1f} s"
@@ -1735,6 +1751,9 @@ async def get_synthesis_link(
     if audio:
         payload["audio_base64"] = base64.b64encode(audio).decode("ascii")
 
+    if link.get("shortLinkUnavailable"):
+        return with_audio_block(_stored_without_short_link(payload), tool="audio.synthesis.get")
+
     if isinstance(duration, int | float):
         length = f"{duration:.1f} s of "
     elif isinstance(size, int) and size > 0:
@@ -1775,12 +1794,28 @@ async def _fresh_synthesis_link(synthesis_id: str) -> dict[str, Any]:
     return link
 
 
+def _is_synthesis_download(url: str) -> bool:
+    parsed = httpx.URL(url)
+    return parsed.path.startswith("/audio/d/") and parsed.host in {
+        "api.speko.ai",
+        "api.speko.dev",
+        httpx.URL(http_client.get_api_base()).host,
+    }
+
+
 async def _download_synthesized_audio(url: str) -> bytes | None:
     """The stored clip, for the inline payload; None leaves the link to carry it."""
     try:
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
             response = await client.get(url)
-    except httpx.HTTPError as exc:
+            # Follow only the single Speko -> GCS hop. Keep the short link in
+            # both tool outputs, even when the player reads the bytes now.
+            if response.status_code == 302 and _is_synthesis_download(url):
+                location = response.headers.get("location", "")
+                if not location.startswith("https://storage.googleapis.com/"):
+                    return None
+                response = await client.get(location)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         # The class name only: the message can carry the signed URL.
         logger.warning(
             "audio.synthesize could not read back the stored clip: %s", type(exc).__name__
@@ -2468,6 +2503,9 @@ async def _fetch_audio(url: str) -> tuple[bytes, str]:
                         current = str(httpx.URL(current).join(location))
                         continue
                     if response.status_code >= 400:
+                        if response.status_code == 410 and _is_synthesis_download(current):
+                            _warn_audio_rejection(final_host, "expired_audio_link")
+                            raise ToolError(_expired_link_message(synthesis_only=True))
                         storage = await _read_storage_error(response, final_host)
                         # Cloud Storage's XML <Code> (AccessDenied, ExpiredToken,
                         # SignatureDoesNotMatch) tells the failure causes apart.
@@ -2570,14 +2608,20 @@ async def _read_storage_error(response: Any, host: str | None) -> _StorageError 
     return _StorageError(code=code, expired=expired)
 
 
-def _expired_link_message() -> str:
+def _expired_link_message(*, synthesis_only: bool = False) -> str:
     """Say the link expired, and name the tools this session can re-sign it with."""
-    message = "The audio link has expired, so Cloud Storage refused it."
+    message = (
+        "The audio link is invalid or has expired."
+        if synthesis_only
+        else "The audio link has expired, so Cloud Storage refused it."
+    )
     if session_can_call("audio.synthesis.get"):
         message += (
             " For audio from audio.synthesize, audio.synthesis.get with its synthesis_id "
             "returns a fresh link."
         )
+    if synthesis_only:
+        return message
     recording_tools = [
         name for name in ("sessions.recording.get", "calls.recording.get") if session_can_call(name)
     ]

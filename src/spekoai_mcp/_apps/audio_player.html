@@ -255,6 +255,10 @@
               rendered = true;
               return;
             }
+            if (payload && payload.short_link_unavailable) {
+              fail("Your audio is stored. Ask for a fresh link in a moment.");
+              return;
+            }
             fail("The tool returned no audio.");
             return;
           }

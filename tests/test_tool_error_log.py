@@ -113,6 +113,12 @@ async def test_successful_call_logs_nothing(
     assert _lines(caplog) == []
 
 
+def test_message_masks_audio_download_tokens() -> None:
+    assert safe_message("https://api.speko.ai/audio/d/abc123") == (
+        "https://api.speko.ai/audio/d/[redacted]"
+    )
+
+
 def test_message_masks_query_strings_and_numbers_and_truncates() -> None:
     text = safe_message(
         "Fetch of https://storage.example.com/rec/a.wav?X-Goog-Signature=abc123 failed;\n"
