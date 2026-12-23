@@ -46,7 +46,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool
 
 from spekoai_mcp.action_manifest import action_entries, manifest_tool_names
-from spekoai_mcp.apps import AUDIO_PLAYER_URI, TOP_UP_URI
+from spekoai_mcp.apps import AUDIO_PLAYER_LEGACY_URI, AUDIO_PLAYER_URI, TOP_UP_URI
 
 DEFAULT_PROFILE_ENV_VAR = "SPEKOAI_MCP_DEFAULT_PROFILE"
 BUILDER_PROFILE = "builder"
@@ -915,6 +915,7 @@ def current_profile() -> str | None:
 # where that tool is served. The docs resources are served everywhere.
 APP_RESOURCE_TOOLS: dict[str, str] = {
     AUDIO_PLAYER_URI: "audio.synthesize",
+    AUDIO_PLAYER_LEGACY_URI: "audio.synthesize",
     TOP_UP_URI: "billing.top_up_link.create",
 }
 

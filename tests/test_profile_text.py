@@ -16,7 +16,7 @@ import pytest
 from fastmcp.exceptions import NotFoundError
 
 from spekoai_mcp.action_tools import ACTION_TOOL_NAME_BY_FUNCTION
-from spekoai_mcp.apps import AUDIO_PLAYER_URI, TOP_UP_URI
+from spekoai_mcp.apps import AUDIO_PLAYER_LEGACY_URI, AUDIO_PLAYER_URI, TOP_UP_URI
 from spekoai_mcp.builder_tools import BUILDER_TOOL_NAME_BY_FUNCTION
 from spekoai_mcp.profiles import (
     CHATGPT_PROFILE,
@@ -244,7 +244,12 @@ async def test_default_resources_and_prompts_are_unchanged(
     _use(monkeypatch, None)
     mcp = create_server()
     uris = {str(resource.uri) for resource in await mcp.list_resources()}
-    assert uris == {"spekoai://docs/index", AUDIO_PLAYER_URI, TOP_UP_URI}
+    assert uris == {
+        "spekoai://docs/index",
+        AUDIO_PLAYER_URI,
+        AUDIO_PLAYER_LEGACY_URI,
+        TOP_UP_URI,
+    }
     assert {p.name for p in await mcp.list_prompts()} == {
         "scaffold_project",
         "migrate_voice_agent",

@@ -8,6 +8,7 @@ import pytest
 from fastmcp.apps import UI_MIME_TYPE
 
 from spekoai_mcp.apps import (
+    AUDIO_PLAYER_LEGACY_URI,
     AUDIO_PLAYER_URI,
     BASE_URL_ENV_VAR,
     CONNECT_URI,
@@ -306,6 +307,35 @@ async def test_player_offers_the_link_when_the_host_cannot_play() -> None:
     assert "offerLink(payload.url);" in html
     assert "ui/open-link" in html
     assert "This app could not play the audio." in html
+
+
+async def test_player_falls_back_to_web_audio() -> None:
+    """ChatGPT serves the frame with `media-src 'self'`, which refuses `data:`
+    and `blob:`. Web Audio must be tried before the player gives up."""
+    html = (await create_server().read_resource(AUDIO_PLAYER_URI)).contents[0].content
+    assert isinstance(html, str)
+    on_error = html.index('playerEl.addEventListener("error"')
+    fallback = html.index("playWithWebAudio(blob, function", on_error)
+    assert fallback < html.index("This app could not play the audio.", on_error)
+    assert "decodeAudioData" in html
+
+
+async def test_player_asks_the_host_to_download() -> None:
+    """MCP Apps frames omit `allow-downloads`, so `<a download>` alone does
+    nothing on click (tkt_c98bcb03). The host saves the file or opens the link."""
+    html = (await create_server().read_resource(AUDIO_PLAYER_URI)).contents[0].content
+    assert isinstance(html, str)
+    assert '"ui/download-file"' in html
+    assert "hostCapabilities.downloadFile" in html
+    assert "hostCapabilities.openLinks" in html
+
+
+async def test_the_old_player_uri_serves_the_current_player() -> None:
+    """A host that stored the tool list before the URI changed still asks for it."""
+    mcp = create_server()
+    old = (await mcp.read_resource(AUDIO_PLAYER_LEGACY_URI)).contents[0].content
+    new = (await mcp.read_resource(AUDIO_PLAYER_URI)).contents[0].content
+    assert old == new
 
 
 async def test_setup_connect_returns_the_steps() -> None:

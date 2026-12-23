@@ -1,6 +1,6 @@
 """MCP Apps UI resources — HTML a host renders in a sandboxed iframe.
 
-Two apps on the authenticated endpoint: `ui://speko/audio-player.html`, bound to
+Two apps on the authenticated endpoint: `ui://speko/audio-player-v2.html`, bound to
 `audio.synthesize`, and `ui://speko/top-up.html`, bound to
 `billing.top_up_link.create`.
 
@@ -41,7 +41,12 @@ from fastmcp.apps import AppConfig
 
 _APPS_PACKAGE = "spekoai_mcp._apps"
 
-AUDIO_PLAYER_URI = "ui://speko/audio-player.html"
+# ChatGPT caches a view by its URI, so a behavior change to the player's HTML
+# needs a new URI here. Without one, chats keep running the old player.
+AUDIO_PLAYER_URI = "ui://speko/audio-player-v2.html"
+# Still served, with the current HTML: a host that stored the tool list before
+# the URI changed asks for this one.
+AUDIO_PLAYER_LEGACY_URI = "ui://speko/audio-player.html"
 
 # Attached to `audio.synthesize` at registration. `visibility` is left unset:
 # the tool stays model-callable, and the UI is the presentation of its result
@@ -159,21 +164,26 @@ def _read_app(filename: str) -> str:
 
 
 def register_apps(mcp: FastMCP) -> None:
-    @mcp.resource(
-        AUDIO_PLAYER_URI,
-        name="app_audio_player",
-        title="Speech player",
-        description=(
-            "Audio player for `audio.synthesize`. Decodes the tool's "
-            "base64 payload, wraps headerless PCM in a WAV container so a "
-            "browser can play it, and renders playback and download "
-            "controls with the resolved provider, model and duration. "
-            "A clip too long to embed is offered as its download link."
-        ),
-        meta=_view_resource_meta(AUDIO_PLAYER_WIDGET_DESCRIPTION),
-    )
     def audio_player() -> str:
         return _read_app("audio_player.html")
+
+    for uri, name in (
+        (AUDIO_PLAYER_URI, "app_audio_player"),
+        (AUDIO_PLAYER_LEGACY_URI, "app_audio_player_legacy"),
+    ):
+        mcp.resource(
+            uri,
+            name=name,
+            title="Speech player",
+            description=(
+                "Audio player for `audio.synthesize`. Decodes the tool's "
+                "base64 payload, wraps headerless PCM in a WAV container so a "
+                "browser can play it, and renders playback and download "
+                "controls with the resolved provider, model and duration. "
+                "A clip too long to embed is offered as its download link."
+            ),
+            meta=_view_resource_meta(AUDIO_PLAYER_WIDGET_DESCRIPTION),
+        )(audio_player)
 
     @mcp.resource(
         TOP_UP_URI,

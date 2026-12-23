@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The speech player plays in ChatGPT. ChatGPT's policy (`media-src 'self'`) refuses the `data:` and `blob:` audio the player used, so it now falls back to Web Audio with its own Play button and seek bar.
+- The speech player's Download button works in hosts that block downloads from the frame: it asks the host to save the file (`ui/download-file`) or, where the host does not support that, opens the signed link. The player's URI is now `ui://speko/audio-player-v2.html`, because ChatGPT caches a view by URI; the old URI serves the same player.
+
 ## 0.2.81
 
 - The speech player shows an Open audio link on every clip that has one, and says so when the host app cannot play the audio. Before, such a host left a silent 0:00 player.
