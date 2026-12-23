@@ -343,8 +343,12 @@ async def test_search_voices_description_says_how_to_price_and_describe(
     _force_deployment_profile(monkeypatch, "builder")
     tool = await create_server().get_tool("voices.search")
     description = tool.description or ""
-    assert "voice's own `price`" in description
-    assert "never from another voice's price" in description
+    assert "`price.billed_per_1k_units_usd` is what this workspace pays" in description
+    assert "a job's estimate comes from the chosen voice's own rate" in description
+    assert "`price.estimated_per_min_usd`" in description
+    # Builder serves no audio.synthesize, so nothing points at it.
+    assert "audio.synthesize" not in description
+    assert "search_ref" not in description
     assert "no person has checked them" in description
     assert "`price.language`" in description
 
@@ -355,9 +359,7 @@ async def test_search_voices_description_states_the_top_up_field(
     _force_deployment_profile(monkeypatch, "builder")
     tool = await create_server().get_tool("voices.search")
     assert (
-        "A row with `available_after_first_top_up: true` runs on Speko's keys only after "
-        "the workspace's first top-up (any amount from $5); free credit covers rows "
-        "without it."
+        "A row with `available_after_first_top_up: true` cannot be used on Speko's keys yet."
     ) in (tool.description or "")
 
 

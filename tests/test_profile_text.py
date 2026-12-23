@@ -151,12 +151,58 @@ async def test_chatgpt_descriptions_name_no_price_or_top_up(
     assert leaks == []
 
 
-async def test_default_phone_description_keeps_its_prices(
+async def test_default_phone_description_points_at_the_quote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     text = (await _served_text(monkeypatch, None))["sessions.phone.create"]
-    assert "Phone calls cost $0.09/min plus telephony; narration is priced per voice." in text
+    assert "Phone calls are billed to the workspace's credit." in text
+    assert "`sessions.phone.quote` estimates the current price" in text
     assert "savedHandoffNumber" in text
+
+
+_PRICED_IN_TEXT = {
+    # Buys the number itself and returns no price first, so its typed amounts are
+    # the only ones an owner sees before the purchase.
+    "receptionist.go_live",
+    # "$40" is an example of the shop's own price list.
+    "receptionist.update_facts",
+}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+async def test_descriptions_type_no_speko_price_plan_or_markup(
+    monkeypatch: pytest.MonkeyPatch, profile: str | None
+) -> None:
+    """Prices come from a result (a voice row, a quote, a number search), which is
+    current and per workspace. A price typed in a description is neither."""
+    leaks = sorted(
+        (tool, match.group(0))
+        for tool, text in (await _served_text(monkeypatch, profile)).items()
+        if tool not in _PRICED_IN_TEXT and not tool.startswith(("billing.", "credits."))
+        for match in re.finditer(
+            r"\$\d[\d.]*|(?i:mark-?up)|vendor price|\bStarter\b|\bPro \d|\bScale \d", text
+        )
+    )
+    assert leaks == []
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+async def test_search_ref_is_served_only_beside_voices_search(
+    monkeypatch: pytest.MonkeyPatch, profile: str | None
+) -> None:
+    if profile is None:
+        monkeypatch.delenv(DEFAULT_PROFILE_ENV_VAR, raising=False)
+    else:
+        monkeypatch.setenv(DEFAULT_PROFILE_ENV_VAR, profile)
+    synthesize = await create_server().get_tool("audio.synthesize")
+    search = await create_server().get_tool("voices.search")
+    served = profile_serves_tool("voices.search", profile) and profile_serves_tool(
+        "audio.synthesize", profile
+    )
+    properties = synthesize.parameters["properties"]
+    assert set(properties) == ({"body", "search_ref"} if served else {"body"})
+    assert synthesize.parameters["required"] == ["body"]
+    assert ("`search_ref`" in (search.description or "")) is served
 
 
 async def test_chatgpt_update_agent_body_omits_the_refused_fields(

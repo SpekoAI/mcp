@@ -28,7 +28,11 @@ from spekoai_mcp import http_client
 from spekoai_mcp.action_tools import SPEKO_API_OUTPUT_SCHEMA, call, tool_title
 from spekoai_mcp.code_snippets import SNIPPET_FRAMEWORKS, SnippetFramework, get_snippet
 from spekoai_mcp.payment import NO_PRICING_PROFILES
-from spekoai_mcp.profiles import current_profile, profile_serves_tool
+from spekoai_mcp.profiles import (
+    current_profile,
+    profile_serves_tool,
+    profile_takes_search_ref,
+)
 
 BUILDER_TOOL_NAME_BY_FUNCTION = {
     "list_voices": "voices.list",
@@ -128,25 +132,36 @@ def _profile_descriptions(profile: str | None) -> dict[str, str]:
     top_up_gate = (
         ""
         if profile in NO_PRICING_PROFILES
-        else "A row with `available_after_first_top_up: true` runs on Speko's keys only "
-        "after the workspace's first top-up (any amount from $5); free credit covers "
-        "rows without it. "
+        else "A row with `available_after_first_top_up: true` cannot be used on Speko's keys yet. "
+    )
+    job_cost = (
+        "The audio.synthesize result gives the job's cost when the server reports it. "
+        if synthesize
+        else ""
+    )
+    search_ref = (
+        "Each row has a `search_ref`: pass it as audio.synthesize's `search_ref` with that "
+        "row's voice. "
+        if profile_takes_search_ref(profile)
+        else ""
     )
     return {
         "search_voices": (
             "Search every vendor's TTS voices that Speko can route, including ElevenLabs "
             "on a Speko-managed key. `name` matches part of a voice's name or id, ignoring "
             f"case. Each result carries `use_with` ({{provider, model, voice}}): {use_with}. "
+            f"{search_ref}"
             "Results are paginated; follow `next_cursor`. A search by `name`, `accent` or "
             "`language` can also return `library`: ElevenLabs Voice Library voices Speko "
             "has not measured, each with its own `use_with`, usable by voice id. "
-            "Prices differ 10x or more between voices: estimate a job from the chosen "
-            "voice's own `price` (for `price.language`), never from another voice's price "
-            "or the call price. Use `price.billed_per_1k_units_usd`: this workspace's rate "
-            "per 1,000 billed units, after its plan markup (`price.markup_pct`). When it "
-            "is absent, use the list fields (before markup; `per_min_usd` assumes about "
-            "900 characters a minute). A voice with `price: null` has no Speko price to "
-            f"quote. {top_up_gate}`styles` are catalog labels: a machine judge "
+            "`price.billed_per_1k_units_usd` is what this workspace pays per 1,000 "
+            "`price.billed_unit`s, for `price.language`. `price.estimated_per_min_usd` is "
+            "the same rate for a minute of speech at about 900 characters. Rates differ 10x "
+            "or more between voices, so a job's estimate comes from the chosen voice's own "
+            "rate and the length of the text; phone calls are priced separately. For "
+            "`utf8_byte`, the count is bytes, not characters. `price: null` means there is "
+            f"no rate to quote for that voice. {job_cost}{top_up_gate}"
+            "`styles` are catalog labels: a machine judge "
             "checked some English tags, and no person has checked them; `quality` is "
             "measured (pace is `quality.words_per_minute`). A "
             "`library` voice's `description` is about that voice only. Describe a voice "

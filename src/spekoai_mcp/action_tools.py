@@ -51,6 +51,7 @@ from spekoai_mcp.profiles import (
     DIRECTORY_PROFILES,
     current_profile,
     profile_serves_tool,
+    profile_takes_search_ref,
     session_can_call,
 )
 from spekoai_mcp.read_aloud_offer import with_read_aloud_offer
@@ -1301,9 +1302,9 @@ def phone_session_doc(profile: str | None) -> str:
         f" Use sessions.end to hang up{confirm_end}." if _serves("sessions.end", profile) else ""
     )
     pricing = (
-        "Free credit covers US and Canada calls and one free 2-minute call to the user's "
-        "own mobile abroad; other countries need one top-up from $5, then stay unlocked. "
-        "Phone calls cost $0.09/min plus telephony; narration is priced per voice."
+        "Phone calls are billed to the workspace's credit. `sessions.phone.quote` "
+        "estimates the current price and says whether this workspace can call the number, "
+        "without dialing."
         if prices
         else "Calls to some countries are not available on every workspace's balance or "
         "plan; such a call is refused before dialing and nothing is charged."
@@ -1341,7 +1342,11 @@ def phone_session_doc(profile: str | None) -> str:
 # Results carry what the request cost (see `_usage_fields`). The description
 # says so only where the surface may name a dollar amount; elsewhere the
 # docstring stays the description, byte for byte.
-_COST_NOTE = "The result gives `cost_usd` and `balance_after_usd` when the server reports them."
+_COST_NOTE = (
+    "`cost_usd`, when present, is what Speko charged for this job, and replaces any earlier "
+    "estimate (0 when it ran on the workspace's own provider key). `balance_after_usd` is the "
+    "credit balance after the charge."
+)
 
 
 def _with_cost_note(tool: Callable[..., Any], profile: str | None) -> str | None:
@@ -1376,6 +1381,14 @@ def profile_tool_texts(profile: str | None) -> dict[str, tuple[str | None, dict[
 
 async def synthesize_speech(
     body: Annotated[dict[str, Any], Field(description=synthesize_body_doc(None))],
+    search_ref: Annotated[
+        str | None,
+        Field(
+            description="Optional. The `search_ref` of the voices.search row the voice came "
+            "from, copied unchanged. Omit it for a voice from anywhere else. It does not "
+            "change the audio."
+        ),
+    ] = None,
 ) -> ToolResult:
     """Synthesize speech from text, returning a download link and base64 audio.
 
@@ -1397,14 +1410,16 @@ async def synthesize_speech(
     if repeat is not None:
         raise ToolError(repeat)
     try:
-        synthesized = await _synthesize_speech(body)
+        synthesized = await _synthesize_speech(body, search_ref)
     except ToolError as error:
         top_up_refusal_memory.remember(body, error)
         raise
     return with_audio_block(with_read_aloud_offer(synthesized))
 
 
-async def _synthesize_speech(body: dict[str, Any]) -> ToolResult:
+async def _synthesize_speech(body: dict[str, Any], search_ref: str | None = None) -> ToolResult:
+    # The Router body has no field for `search_ref`, and a ref must not change
+    # which endpoint serves the request, so a Router synthesis drops it.
     router_token = http_client.router_bearer_token()
     router_payload = _router_speech_payload(body) if router_token else None
     if router_token and router_payload is not None and _router_audio_fits_inline(router_payload):
@@ -1424,7 +1439,11 @@ async def _synthesize_speech(body: dict[str, Any]) -> ToolResult:
         raw = await http_client.call_speko_api_raw(
             "POST",
             "/v1/synthesize",
-            body={**body, "delivery": "link"},
+            body={
+                **body,
+                "delivery": "link",
+                **({"searchRef": search_ref} if search_ref else {}),
+            },
             timeout=_LINKED_SYNTHESIS_TIMEOUT_S,
         )
     except (http_client.SpekoApiError, http_client.SpekoAuthError) as exc:
@@ -2662,7 +2681,8 @@ def register_action_tools(
     ids in prod, 2026-11-27). Placing it here serves the same tools in the same
     order with no warning.
     """
-    texts = profile_tool_texts(current_profile())
+    profile = current_profile()
+    texts = profile_tool_texts(profile)
     placed: set[str] = set()
     for tool in [
         get_organization,
@@ -2737,7 +2757,14 @@ def register_action_tools(
             continue
         title = tool_title(name)
         description, param_docs = texts.get(name, (None, {}))
-        attributed_tool = _with_action_attribution(tool, public_name, param_docs=param_docs)
+        hidden = (
+            frozenset({"search_ref"})
+            if name == "synthesize_speech" and not profile_takes_search_ref(profile)
+            else frozenset()
+        )
+        attributed_tool = _with_action_attribution(
+            tool, public_name, param_docs=param_docs, hidden_params=hidden
+        )
         mcp.tool(
             attributed_tool,
             name=public_name,
@@ -2758,12 +2785,17 @@ def register_action_tools(
 
 
 def _with_action_attribution(
-    tool: Any, action_id: str, *, param_docs: dict[str, str] | None = None
+    tool: Any,
+    action_id: str,
+    *,
+    param_docs: dict[str, str] | None = None,
+    hidden_params: frozenset[str] = frozenset(),
 ) -> Any:
     """Bind the public dotted tool name while a handwritten relay executes.
 
     ``param_docs`` replaces parameter descriptions on the wrapper only, so one
     function can carry the text its deployment's profile needs.
+    ``hidden_params`` leaves optional parameters out of the wrapper's schema.
     """
 
     @wraps(tool)
@@ -2781,6 +2813,14 @@ def _with_action_attribution(
             base, *metadata = typing.get_args(hints[param])
             hints[param] = Annotated[(base, *metadata, Field(description=text))]  # type: ignore[valid-type]
         attributed.__annotations__ = hints
+    if hidden_params:
+        signature = inspect.signature(tool, eval_str=True)
+        attributed.__signature__ = signature.replace(  # type: ignore[attr-defined]
+            parameters=[p for n, p in signature.parameters.items() if n not in hidden_params]
+        )
+        attributed.__annotations__ = {
+            n: hint for n, hint in attributed.__annotations__.items() if n not in hidden_params
+        }
     return attributed
 
 
@@ -3230,7 +3270,6 @@ TOP_UP_LINK_PATH = "/v1/billing/top-up-link"
 async def create_top_up_link() -> ToolResult:
     """Get a link to the Speko billing page, to add credit to this workspace.
 
-    Eligible workspaces may also receive a link to monthly Starter checkout.
     Creating a link moves no money. Sign-in may be required.
     """
     try:
@@ -4036,7 +4075,7 @@ async def search_available_phone_numbers(
     PRICES are per number and are the ones a purchase charges:
     ``upfrontCostUsd`` is the one-time setup and ``monthlyCostUsd`` the monthly
     rental, debited from prepaid credits unless the plan fields below say
-    otherwise. Most numbers are $1 setup and $2/month; a number the carrier
+    otherwise. A number the carrier
     charges more for (``aboveStandardPrice: true``, e.g. a vanity toll-free
     number) costs the carrier's price and can only be bought by the owner in
     the dashboard. Quote them from the result, not from memory. Where the
@@ -4044,8 +4083,8 @@ async def search_available_phone_numbers(
     workspace with no plan cannot buy one.
     ``includedInPlan: true`` means buying that number now charges nothing;
     ``rentalInPlan: true`` alone means it charges setup and the first month,
-    then the plan pays its rental (a plan gives its numbers free once per 30
-    days, so replacing a released number is charged). ``extraOnPlan: true``
+    then the plan pays its rental. A replacement for a released number is
+    charged unless ``includedInPlan`` is true. ``extraOnPlan: true``
     means it is past the plan's numbers: an extra at its listed prices on the
     plan's invoice, charged to the card, that the owner buys in the dashboard.
 
@@ -4107,28 +4146,28 @@ async def create_phone_number(
     PHONE_NUMBER_ADDITIONAL_PURCHASE_UNCONFIRMED and the owned numbers; send
     confirmAdditionalNumber: true only after the owner agreed to another one.
     Setup is never refunded. The search result's upfrontCostUsd (setup) and
-    monthlyCostUsd (rental) are the exact prices, $1 setup plus $2/month for
-    most numbers, debited from prepaid credits (setup plus the first month
-    now) unless the search marked it includedInPlan or extraOnPlan. A number
+    monthlyCostUsd (rental) are the exact prices, debited from prepaid credits
+    (setup plus the first month now) unless the search marked the number
+    includedInPlan or extraOnPlan. A number
     with aboveStandardPrice cannot be bought from here:
     it is refused with 403 PHONE_NUMBER_PRICE_REQUIRES_DASHBOARD and its quote,
     so tell the owner its price and that they can buy it on the Phone numbers
     page of the dashboard, or pick a standard-price number.
-    Where the workspace is offered plans, numbers come only with a plan:
-    Starter includes 1, Pro 3 and Scale 5. Only a number the search marked
-    includedInPlan is free; quote the price for any other, including a
-    replacement for a released number. Up to 20 more are extras: on a monthly
-    plan charged to the card on its invoice, so this tool is refused with 403
-    PHONE_NUMBER_EXTRA_REQUIRES_DASHBOARD (the owner buys one on the Phone
-    numbers page); on a yearly plan from prepaid credits. A workspace with no
-    plan is refused with 403 PHONE_NUMBER_PLAN_REQUIRED, and one at that cap with 403
-    PHONE_NUMBER_PLAN_LIMIT_REACHED; nothing is charged. Do not retry: tell the
+    Where the workspace is offered plans, numbers come only with a plan. Only
+    a number the search marked includedInPlan is free; quote the price for any
+    other, including a replacement for a released number. A number the search
+    marked extraOnPlan is refused with 403 PHONE_NUMBER_EXTRA_REQUIRES_DASHBOARD
+    (the owner buys it on the Phone numbers page); on a yearly plan, a number
+    past the plan's numbers is paid from prepaid credits. A workspace with no
+    plan is refused with 403 PHONE_NUMBER_PLAN_REQUIRED, and one that has every
+    number its plan allows with 403 PHONE_NUMBER_PLAN_LIMIT_REACHED; nothing is
+    charged. Do not retry: tell the
     owner to choose or upgrade a plan in Settings → Billing, or to import a
     number from their own carrier. Meanwhile outbound calls go out from the
     shared Speko number; inbound calls need a number of the workspace's own.
     The number renews monthly until it is released with phone_numbers.delete
-    (cancelling a receptionist releases its number). Phone calls bill
-    $0.09 per connected minute from prepaid credits."""
+    (cancelling a receptionist releases its number). Calls on the number are
+    billed separately; sessions.phone.quote estimates the call price."""
     return await call("POST", "/v1/phone-numbers", body=body, text="Created phone number.")
 
 

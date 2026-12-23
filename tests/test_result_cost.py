@@ -324,23 +324,24 @@ async def test_audio_descriptions_name_the_cost_fields_where_prices_are_shown(
         assert default[name] == f"{chatgpt[name]}\n\n{action_tools._COST_NOTE}"
 
 
-async def test_call_price_is_named_as_the_phone_call_price(
+async def test_call_price_comes_from_the_quote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     default = await _descriptions(monkeypatch, None)
-    assert (
-        "Phone calls cost $0.09/min plus telephony; narration is priced per voice."
-        in default["sessions.phone.create"]
-    )
     phone_number = " ".join(default["phone_numbers.create"].split())
-    assert "Phone calls bill $0.09 per connected minute" in phone_number
+    for text in (default["sessions.phone.create"], phone_number):
+        assert "sessions.phone.quote" in text
+        assert "$" not in text
+    # The buyer still hears the price, that setup is not refunded and that it renews.
+    assert "tell the owner the price and get their OK first" in phone_number
+    assert "Setup is never refunded" in phone_number
+    assert "renews monthly until it is released" in phone_number
 
 
 async def test_search_voices_prices_from_the_billed_rate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     description = (await _descriptions(monkeypatch, "builder"))["voices.search"]
-    assert "Use `price.billed_per_1k_units_usd`" in description
-    assert "`price.markup_pct`" in description
-    assert "When it is absent, use the list fields" in description
-    assert "A voice with `price: null` has no Speko price to quote." in description
+    assert "`price.billed_per_1k_units_usd` is what this workspace pays per 1,000" in description
+    assert "markup" not in description
+    assert "`price: null` means there is no rate to quote for that voice." in description

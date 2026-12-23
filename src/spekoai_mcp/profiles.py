@@ -1185,6 +1185,17 @@ def _for_profile(tools: Sequence[Tool], profile: str | None) -> Sequence[Tool]:
 PHONE_CALLING_TOOL_NAME = "sessions.phone.create"
 
 
+def profile_takes_search_ref(profile: str | None) -> bool:
+    """Whether audio.synthesize takes a voices.search row's `search_ref` on ``profile``.
+
+    Only where both tools are served. Elsewhere no row can supply one, so the
+    parameter would only add text for the model to read.
+    """
+    return profile_serves_tool("voices.search", profile) and profile_serves_tool(
+        "audio.synthesize", profile
+    )
+
+
 def profile_serves_tool(name: str, profile: str | None) -> bool:
     """Whether ``profile`` advertises ``name``.
 

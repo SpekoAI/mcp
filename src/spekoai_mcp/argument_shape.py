@@ -108,6 +108,8 @@ _LANGUAGE_NAMES = {
     "turkish": "tr",
     "türkçe": "tr",
 }
+
+
 def _intent_language_message(value: str) -> str:
     return (
         "intent.language must be a BCP-47 language code such as 'en', 'es' or 'pt-BR', "
@@ -233,6 +235,9 @@ def normalize_arguments(
         _lift_transcribe_intent(args)
     if tool == "audio.synthesize" and isinstance(args.get(BODY), dict):
         args[BODY] = _repair_synthesize_body(args[BODY])
+        # `search_ref` sits beside `body`, not in it. The API would drop it there.
+        if "search_ref" in declared and "search_ref" in args[BODY]:
+            args.setdefault("search_ref", args[BODY].pop("search_ref"))
     if tool == "sessions.list" and isinstance(args.get("status"), str):
         status = args["status"].strip().lower()
         status = _SESSION_STATUS_ALIASES.get(status, status)

@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.81
 
+- `audio.synthesize` takes an optional `search_ref`, where the server also serves `voices.search`: the `search_ref` of the row the voice came from. It goes to the platform as `searchRef` and links the search to the voice used. It does not change the audio, the route or the cost, and a synthesis that the Router serves drops it.
+- `voices.search` describes one price per voice: what the workspace pays (`price.billed_per_1k_units_usd`), and the same rate per minute of speech (`price.estimated_per_min_usd`). It no longer names the markup or the list price.
+- Tool descriptions no longer give Speko prices, plan contents or the markup (`sessions.phone.create`, `phone_numbers.available.search`, `phone_numbers.create`, `billing.top_up_link.create`, `voice_clones.create`, `support.ticket.create`, Studio). Each points to the result that has the current price for the workspace. `receptionist.go_live` keeps its prices, because it buys a number and returns no price first.
+- The cost note on `audio.synthesize` and `audio.transcribe` says that `cost_usd` is what Speko charged and replaces an earlier estimate.
 - `agents.update` documents `llmOptions.backendModel` and `llmOptions.backendInputAudio` for GPT-Live agents, and `agents.get` / `agents.list` return them and `llmOptions.reasoningEffort`.
 
 ## 0.2.80

@@ -2817,3 +2817,37 @@ def test_router_insufficient_credit_on_synthesize_gets_the_same_wait_step(
     step = action_tools.next_step_for_error(exc, path="/v1/synthesize")
     assert step.startswith("Call credits.balance.get to read the balance.")
     assert "Wait a few minutes and retry before you ask the user to top up." in step
+
+
+# --- search_ref --------------------------------------------------------------
+
+_REF = "vs1.AAECAwQFBgcATfjITg"
+
+
+async def test_search_ref_goes_to_the_platform_beside_an_unchanged_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def fake_raw(
+        method: str, path: str, *, body: Any = None, timeout: float = 60.0
+    ) -> SpekoRawResponse:
+        sent.append(body)
+        return SpekoRawResponse(content=b"\xff\xfb\x90", content_type="audio/mpeg")
+
+    monkeypatch.setattr(http_client, "call_speko_api_raw", fake_raw)
+    body = {"text": "hi", "intent": {"language": "en"}, "voice": "Charon"}
+    await action_tools.synthesize_speech(body, _REF)
+    await action_tools.synthesize_speech(body)
+    assert sent[0] == {**body, "delivery": "link", "searchRef": _REF}
+    assert sent[1] == {**body, "delivery": "link"}
+
+
+def test_search_ref_is_lifted_out_of_the_body() -> None:
+    from spekoai_mcp.argument_shape import normalize_arguments
+
+    schema = {"properties": {"body": {}, "search_ref": {}}, "required": ["body"]}
+    body = {"text": "hi", "intent": {"language": "en"}}
+    expected = {"body": body, "search_ref": _REF}
+    for sent in ({"body": {**body, "search_ref": _REF}}, {**body, "search_ref": _REF}, expected):
+        assert normalize_arguments("audio.synthesize", schema, sent) == expected
