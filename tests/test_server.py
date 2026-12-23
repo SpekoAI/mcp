@@ -21,6 +21,7 @@ from spekoai_mcp import __version__, profiles
 from spekoai_mcp.action_tools import ACTION_TOOL_NAMES
 from spekoai_mcp.apps import CONNECT_URI
 from spekoai_mcp.docs_tools import DOCS_TOOL_NAMES
+from spekoai_mcp.maintenance import read_status
 from spekoai_mcp.profiles import (
     BUILDER_PROFILE_TOOL_NAMES,
     DEFAULT_MANIFEST_ONLY_TOOL_NAMES,
@@ -1124,3 +1125,413 @@ async def test_session_has_studio_hides_studio_after_its_deadline(
 async def test_session_has_studio_is_off_without_a_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(profiles, "get_access_token", lambda: None)
     assert await _real_session_has_studio() is False
+
+
+_MOVING = (
+    "Speko is moving. This request was not started. Please try again in a few minutes. "
+    "Do not retry automatically."
+)
+
+
+def _call_balance(client: TestClient) -> httpx.Response:
+    name = "credits.balance.get"
+    return client.post(
+        MCP_PATH,
+        headers={**modern_headers("tools/call"), "Mcp-Name": name},
+        json=modern_request("tools/call", {"name": name, "arguments": {}}),
+    )
+
+
+def _assert_refusal(response: httpx.Response) -> None:
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] == 1
+    assert payload["result"]["isError"] is True
+    assert payload["result"]["content"] == [{"type": "text", "text": _MOVING}]
+
+
+@pytest.mark.parametrize("phase", ["draining", "held", None])
+def test_closed_before_auth(monkeypatch: pytest.MonkeyPatch, phase: str | None) -> None:
+    from spekoai_mcp import maintenance
+
+    async def read(client=None):
+        return {"phase": phase, "generation": 7, "accepting": False} if phase else None
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("closed requests must not verify keys or dispatch")
+
+    monkeypatch.setattr(maintenance, "read_status", read)
+    monkeypatch.setattr(StubVerifier, "verify_token", unexpected)
+    monkeypatch.setattr(http_client, "_send", unexpected)
+    with TestClient(create_app(auth=remote_oauth_auth())) as client:
+        _assert_refusal(_call_balance(client))
+        assert client.get("/health").status_code == 200
+        status = client.get("/maintenance")
+        assert status.status_code == (200 if phase else 503)
+        assert status.headers["cache-control"] == "no-store"
+        assert status.json()["phase"] == phase
+        for response in (
+            client.get("/.well-known/oauth-protected-resource/mcp"),
+            client.post(MCP_PATH, headers=legacy_headers(), json=legacy_initialize_request()),
+            client.post(MCP_PATH, content=b"bad json"),
+        ):
+            assert response.status_code == 503
+            assert response.headers["retry-after"] == "60"
+            assert response.json()["code"] == "PLATFORM_MAINTENANCE"
+            assert "www-authenticate" not in response.headers
+
+
+def test_key_lookup_503_never_challenges(monkeypatch: pytest.MonkeyPatch) -> None:
+    from spekoai_mcp.auth import SpekoApiKeyVerifier
+
+    async def unavailable(*args, **kwargs):
+        return httpx.Response(503, json={"code": "PLATFORM_MAINTENANCE"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", unavailable)
+    auth = MultiAuth(
+        server=remote_oauth_auth().server,
+        verifiers=[SpekoApiKeyVerifier()],
+        base_url="https://mcp.example",
+    )
+    with TestClient(create_app(auth=auth)) as client:
+        response = client.post(
+            MCP_PATH,
+            headers=modern_headers("tools/list", token="sk_lookup"),
+            json=modern_request("tools/list"),
+        )
+        assert response.status_code == 503
+        assert "www-authenticate" not in response.headers
+        assert response.json()["code"] == "PLATFORM_MAINTENANCE"
+        assert client.post(MCP_PATH, json=legacy_initialize_request()).status_code == 401
+
+
+def test_transition_during_auth_stops_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    from spekoai_mcp import maintenance
+
+    now = 0.0
+
+    class SlowVerifier(StubVerifier):
+        async def verify_token(self, token: str) -> AccessToken | None:
+            nonlocal now
+            now += 2
+            # Another request starts a refresh while verification is pending.
+            await maintenance.require_open()
+            await maintenance.reader._inflight
+            return await super().verify_token(token)
+
+    async def read(client=None):
+        return {"phase": "open" if not now else "draining", "ageMs": 0}
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("no upstream tool request")
+
+    monkeypatch.setattr(maintenance, "read_status", read)
+    monkeypatch.setattr(maintenance, "monotonic", lambda: now)
+    monkeypatch.setattr(http_client, "_send", unexpected)
+    with TestClient(create_app(auth=SlowVerifier())) as client:
+        _assert_refusal(_call_balance(client))
+
+
+def test_open_and_upstream_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from spekoai_mcp import maintenance
+
+    reads = 0
+    calls = 0
+
+    async def read(client=None):
+        nonlocal reads
+        reads += 1
+        return {"phase": "open", "ageMs": 0}
+
+    def platform(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        assert request.headers["authorization"] == "Bearer sk_valid"
+        if calls == 1:
+            return httpx.Response(200, json={
+                "kind": "result",
+                "data": {
+                    "balanceUsd": 42, "currency": "USD", "updatedAt": "2026-05-14T16:00:00.000Z",
+                },
+                "warnings": [],
+                "resourceLinks": [],
+            })
+        return httpx.Response(503, json={"code": "PLATFORM_MAINTENANCE", "error": "moving"})
+
+    monkeypatch.setattr(maintenance, "REFRESH_SECONDS", 3600)
+    monkeypatch.setattr(maintenance, "read_status", read)
+    monkeypatch.setattr(http_client, "_TEST_TRANSPORT", httpx.MockTransport(platform))
+    with TestClient(create_app(auth=StubVerifier())) as client:
+        result = _call_balance(client).json()["result"]
+        assert not result.get("isError")
+        assert result["structuredContent"]["data"]["balanceUsd"] == 42
+        _assert_refusal(_call_balance(client))
+    assert reads == 1
+    assert calls == 2
+
+
+async def test_router_refusal_has_no_payment_prompt_or_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+
+    def router(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(503, json={"error": {"code": "PLATFORM_MAINTENANCE"}})
+
+    monkeypatch.setattr(http_client, "_TEST_TRANSPORT", httpx.MockTransport(router))
+    monkeypatch.setattr(http_client, "router_bearer_token", lambda: "sk_valid")
+    with pytest.raises(ToolError) as error:
+        await create_server().call_tool(
+            "audio.synthesize", {"body": {"text": "Hello", "intent": {"language": "en"}}}
+        )
+    assert str(error.value) == _MOVING
+    assert calls == ["/v1/tts/speech"]
+
+
+@pytest.mark.parametrize("callers", [1, 10])
+async def test_one_shared_get_after_five_minutes_idle(monkeypatch, callers) -> None:
+    from spekoai_mcp import maintenance
+
+    now = 0.0
+    gets = []
+
+    async def get(client, url, *, headers):
+        gets.append(now)
+        await asyncio.sleep(0)
+        return httpx.Response(200, json={
+            "phase": "open", "generation": 1, "accepting": True, "ageMs": 0,
+        })
+
+    monkeypatch.setattr(maintenance, "monotonic", lambda: now)
+    monkeypatch.setattr(maintenance, "read_status", read_status)
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    async with maintenance.reader.lifespan():
+        await maintenance.require_open()
+        now = 300
+        await asyncio.gather(*(maintenance.require_open() for _ in range(callers)))
+        assert gets == [0, 300]
+
+
+async def test_disconnecting_caller_does_not_cancel_shared_read(monkeypatch) -> None:
+    from spekoai_mcp import maintenance
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+    reads = 0
+
+    async def read(client):
+        nonlocal reads
+        reads += 1
+        started.set()
+        await release.wait()
+        return {"phase": "open", "ageMs": 0}
+
+    monkeypatch.setattr(maintenance, "read_status", read)
+    first = asyncio.create_task(maintenance.require_open())
+    await asyncio.wait_for(started.wait(), timeout=1)
+    second = asyncio.create_task(maintenance.require_open())
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    release.set()
+    await second
+    assert reads == 1
+
+
+async def test_last_open_survives_failed_refreshes_only_until_expiry(monkeypatch) -> None:
+    from spekoai_mcp import maintenance
+
+    now = 0.0
+    reads = 0
+
+    async def read(client):
+        nonlocal now, reads
+        reads += 1
+        if reads == 1:
+            now += 1.2
+            return {"phase": "open", "ageMs": 500}
+        if reads == 2:
+            raise asyncio.TimeoutError
+        if reads == 3:
+            return None
+        return {"phase": "open", "ageMs": 0}
+
+    monkeypatch.setattr(maintenance, "monotonic", lambda: now)
+    monkeypatch.setattr(maintenance, "read_status", read)
+    await maintenance.require_open()
+    now = 58
+    await maintenance.require_open()
+    await maintenance.reader._inflight
+    now = 59.49
+    await maintenance.require_open()
+    assert reads == 2
+    now = 59.5
+    with pytest.raises(ToolError, match="Speko is moving"):
+        await maintenance.require_open()
+    await maintenance.require_open()
+    assert reads == 4
+
+
+async def test_fresh_open_never_waits_and_held_survives_failed_refresh(monkeypatch) -> None:
+    from spekoai_mcp import maintenance
+
+    now = 0.0
+    refreshing = asyncio.Event()
+    release = asyncio.Event()
+    reads = 0
+
+    async def read(client):
+        nonlocal reads
+        reads += 1
+        if reads == 2:
+            refreshing.set()
+            await release.wait()
+            return {"phase": "held"}
+        if reads == 3:
+            return None
+        return {"phase": "open", "ageMs": 0}
+
+    monkeypatch.setattr(maintenance, "monotonic", lambda: now)
+    monkeypatch.setattr(maintenance, "read_status", read)
+    await maintenance.require_open()
+    now = 2
+    await asyncio.wait_for(maintenance.require_open(), timeout=1)
+    await asyncio.wait_for(refreshing.wait(), timeout=1)
+    await asyncio.wait_for(maintenance.require_open(), timeout=1)
+    assert reads == 2
+    release.set()
+    await maintenance.reader._inflight
+    with pytest.raises(ToolError, match="Speko is moving"):
+        await maintenance.require_open()
+    await maintenance.require_open()
+    assert reads == 4
+
+
+async def test_refresh_suspended_across_idle_does_not_refuse_next_request(monkeypatch) -> None:
+    from spekoai_mcp import maintenance
+
+    now = 0.0
+    refreshing = asyncio.Event()
+    starts = []
+
+    async def read(client):
+        starts.append(now)
+        if now == 2:
+            refreshing.set()
+            await asyncio.Event().wait()
+        return {"phase": "open", "ageMs": 0}
+
+    monkeypatch.setattr(maintenance, "monotonic", lambda: now)
+    monkeypatch.setattr(maintenance, "read_status", read)
+    await maintenance.require_open()
+    now = 2
+    await maintenance.require_open()
+    await asyncio.wait_for(refreshing.wait(), timeout=1)
+    now = 302
+    await asyncio.wait_for(maintenance.require_open(), timeout=1)
+    assert starts == [0, 2, 302]
+
+
+@pytest.mark.parametrize("status", [302, 304, 404, 500, 200, "timeout", "offline"])
+async def test_only_an_absent_route_counts_as_open_without_a_snapshot(monkeypatch, status) -> None:
+    from spekoai_mcp import maintenance
+
+    async def get(client, url, *, headers):
+        assert not client.follow_redirects
+        if status == "timeout":
+            raise httpx.ReadTimeout("timeout")
+        if status == "offline":
+            raise httpx.ConnectError("offline")
+        return httpx.Response(status, text="no snapshot")
+
+    monkeypatch.setattr(maintenance, "read_status", read_status)
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    if status in (302, 304, 404):
+        await maintenance.require_open()
+    else:
+        with pytest.raises(ToolError, match="Speko is moving"):
+            await maintenance.require_open()
+
+
+@pytest.mark.parametrize(("age", "delay"), [(0, 60), (59_900, 0.11)])
+async def test_late_open_stops_router_before_post(monkeypatch, age, delay) -> None:
+    from spekoai_mcp import maintenance
+
+    now = 0.0
+
+    async def read(client=None):
+        nonlocal now
+        now += delay
+        return {"phase": "open", "ageMs": age}
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("expired admission must not reach Router")
+
+    monkeypatch.setattr(maintenance, "monotonic", lambda: now)
+    monkeypatch.setattr(maintenance, "read_status", read)
+    monkeypatch.setattr(maintenance, "reader", maintenance.PhaseReader())
+    monkeypatch.setattr(http_client, "post_router_speech", unexpected)
+    monkeypatch.setattr(http_client, "router_bearer_token", lambda: "sk_valid")
+    from spekoai_mcp.action_tools import synthesize_speech
+
+    with pytest.raises(ToolError, match="Speko is moving"):
+        await synthesize_speech({"text": "Hello"})
+
+
+@pytest.mark.parametrize("speech", [True, False])
+@pytest.mark.parametrize("next_phase", ["open", "held", None])
+async def test_router_rechecks_before_reconnect(monkeypatch, speech, next_phase) -> None:
+    from spekoai_mcp import maintenance
+
+    keys = []
+    now = 0.0
+
+    async def read(client=None):
+        if not keys:
+            return {"phase": "open", "ageMs": 59_900}
+        return {"phase": next_phase, "ageMs": 0} if next_phase else None
+
+    async def router(request):
+        nonlocal now
+        keys.append(request.headers["idempotency-key"])
+        if len(keys) == 1:
+            now += 0.2
+            raise httpx.ConnectTimeout("not sent", request=request)
+        return httpx.Response(200, json={"text": "done"})
+
+    monkeypatch.setattr(maintenance, "monotonic", lambda: now)
+    monkeypatch.setattr(maintenance, "read_status", read)
+    monkeypatch.setattr(http_client, "_TEST_TRANSPORT", httpx.MockTransport(router))
+    monkeypatch.setattr(maintenance, "reader", maintenance.PhaseReader())
+    await maintenance.require_open()
+    call = (
+        http_client.post_router_speech({}, token="sk_valid")
+        if speech
+        else http_client.post_router_transcription(b"audio", request_payload={}, token="sk_valid")
+    )
+    if next_phase == "open":
+        await call
+        assert len(keys) == 2 and keys[0] == keys[1]
+    else:
+        with pytest.raises(ToolError, match="Speko is moving"):
+            await call
+        assert len(keys) == 1
+
+
+async def test_status_read_is_public_and_validates_the_snapshot(monkeypatch) -> None:
+    monkeypatch.setenv("SPEKOAI_API_URL", "https://api.example/")
+    payload = {"phase": "open", "generation": 3, "ageMs": 500, "accepting": True}
+
+    async def get(client, url, *, headers):
+        assert url == "https://api.example/maintenance"
+        assert headers == {"Cache-Control": "no-cache"}
+        return httpx.Response(200, json=payload)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    assert await read_status() == payload
+    payload["ageMs"] = None
+    assert await read_status() is None
+    payload["ageMs"] = 0
+    payload["accepting"] = False
+    assert await read_status() is None

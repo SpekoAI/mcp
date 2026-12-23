@@ -581,7 +581,9 @@ def _transport_error(target: str, exc: httpx.HTTPError) -> SpekoApiError:
     return SpekoApiError(0, f"Unable to reach {target}: {name}")
 
 
-async def _send(client: httpx.AsyncClient, method: str, url: str, **kwargs: Any) -> httpx.Response:
+async def _send(
+    client: httpx.AsyncClient, method: str, url: str, *, router: bool = False, **kwargs: Any
+) -> httpx.Response:
     """Send once, and once more when the connection never opened.
 
     A connect failure means no byte of the request was sent, so repeating it is
@@ -600,6 +602,11 @@ async def _send(client: httpx.AsyncClient, method: str, url: str, **kwargs: Any)
             failed_url = httpx.URL(url)
         if failed_url != httpx.URL(url):
             raise
+        if router:
+            # Connecting can take longer than the phase cache lifetime.
+            from spekoai_mcp.maintenance import require_open
+
+            await require_open()
         return await client.request(method, url, **kwargs)
 
 
@@ -881,7 +888,7 @@ async def post_router_transcription(
             transport=_TEST_TRANSPORT,
         ) as client:
             mark_receiver("router_direct")
-            response = await _send(client, "POST", url, headers=headers, files=files)
+            response = await _send(client, "POST", url, router=True, headers=headers, files=files)
     except httpx.HTTPError as exc:
         raise _transport_error(f"the Speko Router at {base}", exc) from exc
     if response.status_code >= 400:
@@ -928,7 +935,9 @@ async def post_router_speech(
             transport=_TEST_TRANSPORT,
         ) as client:
             mark_receiver("router_direct")
-            response = await _send(client, "POST", url, headers=headers, json=request_payload)
+            response = await _send(
+                client, "POST", url, router=True, headers=headers, json=request_payload
+            )
     except httpx.HTTPError as exc:
         raise _transport_error(f"the Speko Router at {base}", exc) from exc
     if response.status_code >= 400:

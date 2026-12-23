@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -22,6 +23,7 @@ from starlette.routing import Mount, Route
 from starlette.types import Message as ASGIMessage
 from starlette.types import Receive, Scope, Send
 
+from spekoai_mcp import maintenance
 from spekoai_mcp.action_tools import register_action_tools
 from spekoai_mcp.apps import deployment_origin, register_apps, register_public_apps
 from spekoai_mcp.argument_shape import ArgumentShapeMiddleware
@@ -435,6 +437,7 @@ def create_server(auth: AuthProvider | None = None) -> FastMCP:
     register_apps(mcp)
     register_prompts(mcp)
     register_builder_tools(mcp)
+    mcp.add_middleware(maintenance.MaintenanceMiddleware())
     mcp.add_middleware(InvocationAttributionMiddleware())
     mcp.add_middleware(ToolProfileMiddleware())
     mcp.add_middleware(CreditExhaustedMiddleware())
@@ -462,6 +465,7 @@ def create_public_server() -> FastMCP:
     register_setup_tools(mcp)
     register_resources(mcp)
     register_public_apps(mcp)
+    mcp.add_middleware(maintenance.MaintenanceMiddleware())
     mcp.add_middleware(InvocationAttributionMiddleware(profile="public"))
     return mcp
 
@@ -486,6 +490,14 @@ def create_app(auth: AuthProvider | None = None) -> Starlette:
     async def health_check(_: Request) -> PlainTextResponse:
         return PlainTextResponse("OK")
 
+    async def status(_: Request) -> JSONResponse:
+        snapshot = await maintenance.read_status()
+        return JSONResponse(
+            snapshot or {"phase": None, "generation": None, "accepting": False, "ageMs": None},
+            status_code=200 if snapshot else 503,
+            headers={"Cache-Control": "no-store"},
+        )
+
     landing_page = root_page()
 
     async def docs_landing(_: Request) -> HTMLResponse:
@@ -500,6 +512,7 @@ def create_app(auth: AuthProvider | None = None) -> Starlette:
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncGenerator[None, None]:
         async with AsyncExitStack() as stack:
+            await stack.enter_async_context(maintenance.reader.lifespan())
             await stack.enter_async_context(mcp_app.lifespan(mcp_app))
             await stack.enter_async_context(public_mcp_app.lifespan(public_mcp_app))
             yield
@@ -512,6 +525,7 @@ def create_app(auth: AuthProvider | None = None) -> Starlette:
     app = Starlette(
         routes=[
             Route("/", endpoint=docs_landing, methods=["GET"]),
+            Route("/maintenance", endpoint=status, methods=["GET"]),
             Route("/health", endpoint=health_check, methods=["GET"]),
             Route("/.well-known/glama.json", endpoint=glama_manifest, methods=["GET"]),
             Route(MUSE_CHALLENGE_PATH, endpoint=muse_challenge, methods=["GET"]),
@@ -624,7 +638,15 @@ class MCPProtocolGuard:
         async def capture(message: ASGIMessage) -> None:
             messages.append(message)
 
-        await self.app(scope, receive, capture)
+        unavailable = asyncio.Event()
+        token = maintenance.lookup_unavailable.set(unavailable)
+        try:
+            await self.app(scope, receive, capture)
+        finally:
+            maintenance.lookup_unavailable.reset(token)
+        if unavailable.is_set():
+            await maintenance.unavailable()(scope, receive, send)
+            return
         start = next(
             (message for message in messages if message["type"] == "http.response.start"),
             None,
@@ -721,6 +743,12 @@ class MCPPathRouter:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path")
+        if scope["type"] == "http" and not await maintenance.reader.accepting():
+            response = maintenance.unavailable()
+            if scope.get("method") == "POST" and path in (MCP_PATH, PUBLIC_MCP_PATH, "/"):
+                response = await maintenance.refuse(Request(scope, receive))
+            await response(scope, receive, send)
+            return
         if path == PUBLIC_MCP_PATH:
             await self.public(scope, receive, send)
             return

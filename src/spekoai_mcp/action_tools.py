@@ -45,6 +45,7 @@ from spekoai_mcp.apps import (
     TOP_UP_META,
 )
 from spekoai_mcp.audio_block import with_audio_block
+from spekoai_mcp.maintenance import require_open
 from spekoai_mcp.phone_prompt_advice import advise
 from spekoai_mcp.profiles import (
     CHATGPT_PROFILE,
@@ -1539,6 +1540,7 @@ def _router_speech_payload(body: dict[str, Any]) -> dict[str, Any] | None:
 
 async def _synthesize_via_router(request_payload: dict[str, Any], *, token: str) -> ToolResult:
     """Synthesize through the Router's speech endpoint."""
+    await require_open()
     response = await http_client.post_router_speech(request_payload, token=token)
     if not response.content:
         raise ToolError("The Speko Router returned an empty audio body.")
@@ -2153,6 +2155,7 @@ async def _transcribe_via_router(
     if options:
         request_payload["options"] = options
 
+    await require_open()
     response = await http_client.post_router_transcription(
         audio, request_payload=request_payload, token=token
     )

@@ -92,3 +92,15 @@ def studio_on(monkeypatch: pytest.MonkeyPatch) -> None:
         return True
 
     monkeypatch.setattr(profiles, "session_has_studio", on)
+
+
+@pytest.fixture(autouse=True)
+def open_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep all existing protocol and tool tests offline and in open."""
+    from spekoai_mcp import maintenance
+
+    async def status(client=None) -> dict[str, object]:
+        return {"phase": "open", "generation": 0, "accepting": True, "ageMs": 0}
+
+    monkeypatch.setattr(maintenance, "reader", maintenance.PhaseReader())
+    monkeypatch.setattr(maintenance, "read_status", status)

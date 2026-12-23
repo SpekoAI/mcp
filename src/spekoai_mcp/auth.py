@@ -22,6 +22,7 @@ from fastmcp.server.auth import (
 from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.utilities.logging import get_logger
 
+from spekoai_mcp.maintenance import lookup_unavailable
 from spekoai_mcp.profiles import current_profile, profile_serves_phone_calls
 
 DEFAULT_MCP_PATH = "/mcp"
@@ -113,6 +114,8 @@ class SpekoApiKeyVerifier(TokenVerifier):
             logger.debug("Platform API-key context request failed", exc_info=True)
             return None
 
+        if response.status_code == 503 and (signal := lookup_unavailable.get()) is not None:
+            signal.set()
         if response.status_code != 200:
             return None
 
