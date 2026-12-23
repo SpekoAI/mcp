@@ -2,6 +2,7 @@
 
 ## 0.2.81
 
+- The speech player shows an Open audio link on every clip that has one, and says so when the host app cannot play the audio. Before, such a host left a silent 0:00 player.
 - `audio.synthesize` takes an optional `search_ref`, where the server also serves `voices.search`: the `search_ref` of the row the voice came from. It goes to the platform as `searchRef` and links the search to the voice used. It does not change the audio, the route or the cost, and a synthesis that the Router serves drops it.
 - `voices.search` describes one price per voice: what the workspace pays (`price.billed_per_1k_units_usd`), and the same rate per minute of speech (`price.estimated_per_min_usd`). It no longer names the markup or the list price.
 - Tool descriptions no longer give Speko prices, plan contents or the markup (`sessions.phone.create`, `phone_numbers.available.search`, `phone_numbers.create`, `billing.top_up_link.create`, `voice_clones.create`, `support.ticket.create`, Studio). Each points to the result that has the current price for the workspace. `receptionist.go_live` keeps its prices, because it buys a number and returns no price first.

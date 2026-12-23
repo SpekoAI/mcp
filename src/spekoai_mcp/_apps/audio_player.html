@@ -99,6 +99,7 @@
     <div class="card" id="card">
       <div class="row">
         <span class="title">Speko speech</span>
+        <a class="download" id="open" hidden target="_blank" rel="noopener">Open audio</a>
         <a class="download" id="download" hidden download>Download</a>
       </div>
       <p class="status" id="status">Waiting for audio…</p>
@@ -117,6 +118,7 @@
         var playerEl = document.getElementById("player");
         var metaEl = document.getElementById("meta");
         var downloadEl = document.getElementById("download");
+        var openEl = document.getElementById("open");
         var rendered = false;
 
         function send(message) {
@@ -227,6 +229,24 @@
 
         // --- rendering ------------------------------------------------
 
+        // The signed link, opened outside the frame. A sandboxed frame may not
+        // open windows itself, so the host is asked to.
+        function offerLink(url) {
+          if (typeof url !== "string" || !/^https:\/\//.test(url)) return false;
+          openEl.href = url;
+          openEl.hidden = false;
+          openEl.addEventListener("click", function (event) {
+            event.preventDefault();
+            send({
+              jsonrpc: "2.0",
+              id: OPEN_LINK_ID,
+              method: "ui/open-link",
+              params: { url: url },
+            });
+          });
+          return true;
+        }
+
         function render(payload) {
           if (rendered) return;
 
@@ -234,24 +254,9 @@
           if (typeof b64 !== "string" || b64.length === 0) {
             // Long clips arrive as a signed link only. The frame's CSP grants
             // no media origin, so the link is offered rather than played.
-            if (payload && typeof payload.url === "string" && /^https:\/\//.test(payload.url)) {
+            if (payload && offerLink(payload.url)) {
               statusEl.textContent = "This clip is too long to play here.";
-              downloadEl.href = payload.url;
-              downloadEl.target = "_blank";
-              downloadEl.rel = "noopener";
-              downloadEl.textContent = "Open audio";
-              downloadEl.hidden = false;
               reportSize();
-              // A sandboxed frame may not open windows itself; ask the host.
-              downloadEl.addEventListener("click", function (event) {
-                event.preventDefault();
-                send({
-                  jsonrpc: "2.0",
-                  id: OPEN_LINK_ID,
-                  method: "ui/open-link",
-                  params: { url: payload.url },
-                });
-              });
               rendered = true;
               return;
             }
@@ -281,10 +286,28 @@
             blob = new Blob([bytes], { type: contentType });
           }
 
+          rendered = true;
+          offerLink(payload.url);
+
+          // Some hosts refuse `data:` media, which leaves a silent 0:00 player
+          // (tkt_c98bcb03). Try the object URL once, then say so.
+          var triedObjectUrl = false;
+          playerEl.addEventListener("error", function () {
+            if (!triedObjectUrl) {
+              triedObjectUrl = true;
+              playerEl.src = URL.createObjectURL(blob);
+              return;
+            }
+            playerEl.hidden = true;
+            fail(
+              "This app could not play the audio." +
+                (openEl.hidden ? "" : " Use Open audio to listen in your browser.")
+            );
+          });
+
           // A `data:` URL, not `URL.createObjectURL`: the MCP Apps default
           // CSP is `media-src 'self' data:`, and `blob:` is outside it, so a
           // host enforcing that policy refuses an object URL (media error 4).
-          rendered = true;
           var reader = new FileReader();
           reader.onload = function () {
             playerEl.src = reader.result;

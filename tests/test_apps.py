@@ -292,7 +292,20 @@ async def test_player_plays_under_the_default_app_csp() -> None:
     html = (await create_server().read_resource(AUDIO_PLAYER_URI)).contents[0].content
     assert isinstance(html, str)
     assert "readAsDataURL" in html
-    assert "URL.createObjectURL(" not in html
+    # The object URL is only the retry after the `data:` URL failed.
+    on_error = html.index('playerEl.addEventListener("error"')
+    assert html.count("URL.createObjectURL(") == 1
+    assert html.index("URL.createObjectURL(") > on_error
+
+
+async def test_player_offers_the_link_when_the_host_cannot_play() -> None:
+    """ChatGPT showed a silent 0:00 player with a dead Download button
+    (tkt_c98bcb03). Playable clips carry the link too, opened by the host."""
+    html = (await create_server().read_resource(AUDIO_PLAYER_URI)).contents[0].content
+    assert isinstance(html, str)
+    assert "offerLink(payload.url);" in html
+    assert "ui/open-link" in html
+    assert "This app could not play the audio." in html
 
 
 async def test_setup_connect_returns_the_steps() -> None:
