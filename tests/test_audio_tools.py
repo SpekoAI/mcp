@@ -642,7 +642,7 @@ async def test_unavailable_short_link_keeps_the_id_and_hides_the_fallback_url(
 async def test_linked_synthesis_names_its_id_and_the_way_back_to_the_audio(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The 15-minute link expires; the id is how a later turn gets the audio back."""
+    """The link expires; the id is how a later turn gets the audio back."""
     synthesis_id = "0b6f3c1e-9a52-4c1d-8e2f-3a4b5c6d7e8f"
     _platform_returning(monkeypatch, _link_response(id=synthesis_id, sizeBytes=10**9))
 
@@ -1165,7 +1165,7 @@ async def _fetch_gcs_error(monkeypatch: pytest.MonkeyPatch, status: int, body: b
 async def test_an_expired_speko_link_names_the_tools_that_re_sign_it(
     monkeypatch: pytest.MonkeyPatch, status: int, body: bytes
 ) -> None:
-    """About 380 a week: synthesis links last 15 minutes, recording links 300 s."""
+    """About 380 a week, when synthesis links lasted 15 minutes; recording links last 300 s."""
     _force_deployment_profile(monkeypatch, None)
     message = await _fetch_gcs_error(monkeypatch, status, body)
     assert "has expired" in message

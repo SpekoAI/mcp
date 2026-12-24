@@ -1113,7 +1113,7 @@ def transcribe_synthesis_id_doc(profile: str | None) -> str:
         return "Not used on this server: send audio_url."
     return (
         "The synthesis_id an audio.synthesize result returned. Use it instead of audio_url "
-        "to transcribe that clip: it works after the 15-minute link expires (the audio is "
+        "to transcribe that clip: it works after the link expires (the audio is "
         "kept about 24 hours). Send audio_url or synthesis_id, not both."
     )
 
@@ -1394,7 +1394,7 @@ async def synthesize_speech(
     """Synthesize speech from text, returning a download link and base64 audio.
 
     Routed across TTS providers by the intent. The result carries a signed
-    download URL (valid 15 minutes) to share, a `synthesis_id`, and the audio as
+    download URL (valid up to 12 hours) to share, a `synthesis_id`, and the audio as
     base64 with its content type and sample rate when the clip is small enough
     to embed. To transcribe a stored clip, pass its `synthesis_id` to
     audio.transcribe, not the URL: the id keeps working after the link expires.
@@ -1719,7 +1719,7 @@ async def get_synthesis_link(
 ) -> ToolResult:
     """Get a fresh download link for audio an earlier audio.synthesize made.
 
-    Use it when that result's 15-minute link has expired. Nothing is
+    Use it when that result's link has expired. Nothing is
     synthesized or billed again. The audio is kept about 24 hours; after that
     this answers SYNTHESIS_AUDIO_NOT_FOUND and the text has to be synthesized
     again.
@@ -2566,8 +2566,8 @@ async def _fetch_audio(url: str) -> tuple[bytes, str]:
     raise ToolError(f"audio_url exceeded {_MAX_REDIRECTS} redirects.")
 
 
-# Speko's own links are Cloud Storage signed URLs: a synthesis link lasts 15
-# minutes and a recording link 300 seconds. Prod 2026-11 had about 380 a week
+# Speko's own links are Cloud Storage signed URLs: a synthesis link lasts up
+# to 12 hours and a recording link 300 seconds. Prod 2026-11 had about 380 a week
 # answer 400 or 403 here, most of them links that had expired before the call,
 # and the old step asked for "a link that downloads without a sign-in".
 _GCS_HOSTS = ("storage.googleapis.com",)
@@ -2629,8 +2629,11 @@ def _expired_link_message(*, synthesis_only: bool = False) -> str:
         name for name in ("sessions.recording.get", "calls.recording.get") if session_can_call(name)
     ]
     if recording_tools:
-        message += f" For a call recording, {' or '.join(recording_tools)} returns a fresh link."
-    return message + " A fresh link also lasts only minutes."
+        message += (
+            f" For a call recording, {' or '.join(recording_tools)} returns a fresh link, "
+            "valid for minutes."
+        )
+    return message
 
 
 def _transcript_from_sse(stream: str) -> str:
