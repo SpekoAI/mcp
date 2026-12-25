@@ -132,7 +132,7 @@ async def test_advice_flag_only_changes_the_result(
     payload = out.structured_content
     assert payload["sessionId"] == "sess_1"
     assert payload["freeCall"] == free_call
-    assert "one free call abroad" in payload["note"]
+    assert "one short call abroad" in payload["note"]
     if flag is None:
         assert payload["promptAdvice"] == advise(stock_call())
     else:

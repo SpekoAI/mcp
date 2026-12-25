@@ -482,7 +482,7 @@ async def test_phone_call_tool_names_the_free_call(
         "sessions.phone.create", {"body": {"to": "+8613800138000", "agentId": "agent_1"}}
     )
     text = out.content[0].text
-    assert "one free call abroad and it ends after 2 minutes" in text
+    assert "the workspace's credit, so do not call it free, and it ends after 2 minutes" in text
     assert "sess_1" in text
     assert ("top-up" in text) is (profile != "chatgpt")
     _assert_no_suggested_amount(text)

@@ -436,14 +436,12 @@ TEXT_TOO_LONG_NEXT_STEP = (
 # Default cap for a directory call that carries `handoff` (see create_phone_session).
 HANDOFF_MAX_DURATION_SECONDS = 1800
 
-FREE_CALL_NOTE = (
-    "This is the workspace's one free call abroad and it ends after 2 minutes. Later calls "
-    "abroad need one top-up."
-)
-# The same note where the surface names no top-up (payment.NO_PRICING_PROFILES).
+# For the surfaces that name no top-up (payment.NO_PRICING_PROFILES).
 FREE_CALL_NOTE_NO_PRICING = (
-    "This is the workspace's one free call abroad and it ends after 2 minutes."
+    "This is the workspace's one short call abroad. It is paid from the workspace's credit, "
+    "so do not call it free, and it ends after 2 minutes."
 )
+FREE_CALL_NOTE = f"{FREE_CALL_NOTE_NO_PRICING} Later calls abroad need one top-up."
 
 # Refusals the user clears by paying (payment.PAYMENT_CODES). Prod
 # 2026-10-08..11-07: 586 dials hit the destination-payment gate across 393

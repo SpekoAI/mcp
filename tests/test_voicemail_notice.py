@@ -122,8 +122,8 @@ async def test_notice_follows_the_free_call_note(
 
     text = await _call({"to": "+8613800138000", "intent": {"language": "en"}})
 
-    assert "one free call abroad" in text
-    assert text.index("one free call abroad") < text.index(VOICEMAIL_NOTICE_TEXT)
+    assert "one short call abroad" in text
+    assert text.index("one short call abroad") < text.index(VOICEMAIL_NOTICE_TEXT)
 
 
 @pytest.mark.parametrize("value", [None, "", "false", "0", "off"])
