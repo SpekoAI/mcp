@@ -936,6 +936,7 @@ async def test_transcribe_surfaces_a_truncated_transcript_warning(
     assert out.structured_content["message"].startswith(
         "The provider cut the transcript short; speech after the cut is missing."
     )
+    assert "transcribe the audio after the cut" in out.structured_content["message"]
     # The text block is the rendered payload, so a text-only host sees the cut too,
     # and it sees it FIRST: the renderer truncates long payloads from the end.
     rendered = json.loads(out.content[0].text)

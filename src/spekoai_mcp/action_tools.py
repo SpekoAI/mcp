@@ -2253,7 +2253,7 @@ async def _transcribe_via_platform(
 
 _TRUNCATED_NOTE = (
     "The provider cut the transcript short; speech after the cut is missing. "
-    "Re-run on the remaining audio before treating this text as the whole recording."
+    "Before treating this text as the whole recording, transcribe the audio after the cut."
 )
 # `message` is the server's own sentence (`param_dropped` sends one); dropping it
 # left a host with the bare fields and no readable reason.
