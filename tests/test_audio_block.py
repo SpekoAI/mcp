@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from mcp.types import AudioContent, TextContent
 
@@ -17,8 +19,11 @@ import spekoai_mcp.profiles as profiles
 import spekoai_mcp.read_aloud_offer as read_aloud_offer
 from spekoai_mcp import attribution
 from spekoai_mcp.audio_block import (
+    _MAX_COPY_SOURCE_BYTES,
     _MAX_TWO_COPY_BYTES,
     AUDIO_BLOCK_TOO_LARGE_TEXT,
+    COMPRESSED_COPY_FAILED_TEXT,
+    COMPRESSED_COPY_TEXT,
     MAX_AUDIO_BLOCK_BYTES,
     with_audio_block,
 )
@@ -148,11 +153,12 @@ async def test_other_clients_get_the_result_unchanged(
     assert out.to_mcp_result() == baseline.to_mcp_result()
 
 
-async def test_a_clip_above_the_inline_cap_gets_no_block_and_a_line_that_says_so(
+async def test_a_clip_too_long_for_an_mp3_copy_gets_no_block_and_a_line_that_says_so(
     monkeypatch: pytest.MonkeyPatch, identify: Identify
 ) -> None:
     _platform_returning(
-        monkeypatch, _link_response(sizeBytes=action_tools._INLINE_AUDIO_MAX_BYTES + 1)
+        monkeypatch,
+        _link_response(sizeBytes=action_tools._INLINE_AUDIO_MAX_BYTES + 1, durationSeconds=1200),
     )
     baseline = await action_tools.synthesize_speech(BODY)
     identify(anthropic_client="Cowork")
@@ -466,7 +472,7 @@ async def test_synthesis_get_keeps_the_link_alone_when_the_clip_cannot_be_attach
 async def test_synthesis_get_says_why_a_clip_over_the_cap_is_not_attached(
     monkeypatch: pytest.MonkeyPatch, identify: Identify
 ) -> None:
-    fetched = _stored_link(monkeypatch, sizeBytes=MAX_AUDIO_BLOCK_BYTES + 1)
+    fetched = _stored_link(monkeypatch, sizeBytes=_MAX_COPY_SOURCE_BYTES + 1)
     baseline = await action_tools.get_synthesis_link(SYNTHESIS_ID)
     identify(anthropic_client="Cowork")
 
@@ -510,3 +516,128 @@ async def test_attaching_a_block_is_logged(
         ("audio.synthesis.get", len(WAV)),
     ]
     assert SIGNED_URL not in caplog.text
+
+
+LONG_SECONDS = 180
+LONG_WAV = action_tools._pcm_to_wav(b"\x01\x00\x02\x00" * 12000 * LONG_SECONDS, 24000)
+
+
+def _storage_serving(
+    monkeypatch: pytest.MonkeyPatch, content: bytes, status_code: int = 200
+) -> list[str]:
+    """Serve the stored clip over a mock transport; return the URLs that were read."""
+    fetched: list[str] = []
+    real_client = httpx.AsyncClient
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        fetched.append(str(request.url))
+        return httpx.Response(status_code, content=content)
+
+    monkeypatch.setattr(
+        action_tools.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    return fetched
+
+
+async def test_a_wav_over_the_cap_is_attached_as_an_mp3_copy(
+    monkeypatch: pytest.MonkeyPatch, identify: Identify
+) -> None:
+    """A teacher's 195 s clip came only as a link their sandbox could not open."""
+    assert len(LONG_WAV) > MAX_AUDIO_BLOCK_BYTES
+    _platform_returning(
+        monkeypatch, _link_response(sizeBytes=len(LONG_WAV), durationSeconds=LONG_SECONDS)
+    )
+    fetched = _storage_serving(monkeypatch, LONG_WAV)
+    baseline = await action_tools.synthesize_speech(BODY)
+    assert fetched == []  # other hosts pay for no copy
+    identify(anthropic_client="Cowork")
+
+    out = await action_tools.synthesize_speech(BODY)
+
+    assert fetched == [SIGNED_URL]
+    text, audio = out.content
+    assert text.text == f"{baseline.content[0].text}\n{COMPRESSED_COPY_TEXT}"
+    assert audio.mime_type == "audio/mpeg"
+    mp3 = base64.b64decode(audio.data)
+    assert mp3[0] == 0xFF and mp3[1] & 0xE0 == 0xE0  # an MPEG frame, not a WAV
+    assert len(mp3) == pytest.approx(LONG_SECONDS * 8000, rel=0.02)
+    # The result still describes the WAV behind the link.
+    assert out.structured_content == baseline.structured_content
+
+
+async def test_synthesis_get_attaches_an_mp3_copy_of_a_long_stored_clip(
+    monkeypatch: pytest.MonkeyPatch, identify: Identify
+) -> None:
+    _stored_link(monkeypatch, sizeBytes=len(LONG_WAV))
+    _storage_serving(monkeypatch, LONG_WAV)
+    identify(anthropic_client="ClaudeCode")
+
+    out = await action_tools.get_synthesis_link(SYNTHESIS_ID)
+
+    assert [block.type for block in out.content] == ["text", "audio"]
+    assert out.content[1].mime_type == "audio/mpeg"
+
+
+@pytest.mark.parametrize(
+    ("content", "status_code"),
+    [(b"not a wav at all", 200), (b"RIFF\x00\x00", 200), (b"", 200), (b"gone", 404)],
+)
+async def test_a_failed_mp3_copy_keeps_the_link_and_says_how_to_retry(
+    monkeypatch: pytest.MonkeyPatch, identify: Identify, content: bytes, status_code: int
+) -> None:
+    _platform_returning(monkeypatch, _link_response(sizeBytes=len(LONG_WAV)))
+    _storage_serving(monkeypatch, content, status_code)
+    identify(anthropic_client="Cowork")
+
+    out = await action_tools.synthesize_speech(BODY)
+
+    assert [block.type for block in out.content] == ["text"]
+    assert SIGNED_URL in out.content[0].text
+    assert out.content[0].text.endswith(COMPRESSED_COPY_FAILED_TEXT)
+
+
+@pytest.mark.parametrize("wav", [LONG_WAV, LONG_WAV[:40] + b"\x00" * 4 + LONG_WAV[44:]])
+async def test_an_mp3_copy_over_the_cap_is_not_attached(
+    monkeypatch: pytest.MonkeyPatch, identify: Identify, wav: bytes
+) -> None:
+    """A stored clip can come with no duration, so its header or the copy is measured."""
+    _stored_link(monkeypatch, sizeBytes=MAX_AUDIO_BLOCK_BYTES + 1)
+    _storage_serving(monkeypatch, wav)
+    monkeypatch.setattr(action_tools, "MAX_AUDIO_BLOCK_BYTES", 100_000)
+    identify(anthropic_client="Cowork")
+
+    out = await action_tools.get_synthesis_link(SYNTHESIS_ID)
+
+    assert [block.type for block in out.content] == ["text"]
+    assert out.content[0].text.endswith(AUDIO_BLOCK_TOO_LARGE_TEXT)
+
+
+async def test_the_mp3_copy_is_skipped_when_the_request_has_no_time_left(
+    monkeypatch: pytest.MonkeyPatch, identify: Identify
+) -> None:
+    _platform_returning(monkeypatch, _link_response(sizeBytes=len(LONG_WAV)))
+    fetched = _storage_serving(monkeypatch, LONG_WAV)
+    monkeypatch.setattr(action_tools, "_LINKED_SYNTHESIS_TIMEOUT_S", 1.0)
+    identify(anthropic_client="Cowork")
+
+    out = await action_tools.synthesize_speech(BODY)
+
+    assert fetched == []
+    assert out.content[0].text.endswith(COMPRESSED_COPY_FAILED_TEXT)
+
+
+async def test_a_finished_clip_does_not_wait_long_for_its_mp3_copy(
+    monkeypatch: pytest.MonkeyPatch, identify: Identify
+) -> None:
+    _platform_returning(monkeypatch, _link_response(sizeBytes=len(LONG_WAV)))
+    fetched = _storage_serving(monkeypatch, LONG_WAV)
+    monkeypatch.setattr(action_tools, "_mp3_copy_turn", asyncio.Semaphore(0))
+    monkeypatch.setattr(action_tools, "_MP3_TURN_WAIT_S", 0.01)
+    identify(anthropic_client="Cowork")
+
+    out = await action_tools.synthesize_speech(BODY)
+
+    assert fetched == []
+    assert out.content[0].text.endswith(COMPRESSED_COPY_FAILED_TEXT)

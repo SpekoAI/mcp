@@ -21,8 +21,10 @@ import os
 import re
 import socket
 import struct
+import time
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import wraps
 from typing import Annotated, Any, Literal
@@ -44,7 +46,14 @@ from spekoai_mcp.apps import (
     TOP_UP_APP,
     TOP_UP_META,
 )
-from spekoai_mcp.audio_block import with_audio_block
+from spekoai_mcp.audio_block import (
+    COMPRESSED_COPY_FAILED_TEXT,
+    MAX_AUDIO_BLOCK_BYTES,
+    needs_compressed_copy,
+    with_audio_block,
+    with_compressed_copy,
+    with_text_line,
+)
 from spekoai_mcp.maintenance import require_open
 from spekoai_mcp.phone_prompt_advice import advise
 from spekoai_mcp.profiles import (
@@ -58,6 +67,7 @@ from spekoai_mcp.profiles import (
 from spekoai_mcp.read_aloud_offer import with_read_aloud_offer
 from spekoai_mcp.tool_text import payload_text
 from spekoai_mcp.voicemail_notice import with_voicemail_notice
+from spekoai_mcp.wav_to_mp3 import WavToMp3
 
 logger = logging.getLogger(__name__)
 
@@ -1405,6 +1415,7 @@ async def synthesize_speech(
     `speed`, `instructions`, `spokenForm`, a bare `model` or more than one
     allowed provider keeps the knob it asked for rather than losing it.
     """
+    started = time.monotonic()
     repeat = top_up_refusal_memory.repeat_refusal(body, tool="audio.synthesize")
     if repeat is not None:
         raise ToolError(repeat)
@@ -1413,7 +1424,9 @@ async def synthesize_speech(
     except ToolError as error:
         top_up_refusal_memory.remember(body, error)
         raise
-    return with_audio_block(with_read_aloud_offer(synthesized))
+    return await _with_audio_file(
+        with_read_aloud_offer(synthesized), tool="audio.synthesize", started=started
+    )
 
 
 async def _synthesize_speech(body: dict[str, Any], search_ref: str | None = None) -> ToolResult:
@@ -1583,7 +1596,7 @@ def _pcm_to_wav(pcm: bytes, sample_rate: int) -> bytes:
 # 24 kHz WAV. Above it the link carries the audio alone: a long narration's
 # base64 on `/mcp` exceeded Cloud Run's 32 MiB response cap and answered 500
 # twice in the week to 2026-10-10. 8 MB encodes to ~10.7 MB, well clear of it.
-_INLINE_AUDIO_MAX_BYTES = 8 * 1024 * 1024
+_INLINE_AUDIO_MAX_BYTES = MAX_AUDIO_BLOCK_BYTES
 
 # The slowest speech the Router guard assumes. At this rate a text's audio is an
 # upper bound, so text that passes the guard cannot outgrow the inline cap.
@@ -1722,6 +1735,7 @@ async def get_synthesis_link(
     this answers SYNTHESIS_AUDIO_NOT_FOUND and the text has to be synthesized
     again.
     """
+    started = time.monotonic()
     link = await _fresh_synthesis_link(synthesis_id)
     payload: dict[str, Any] = {
         "synthesis_id": synthesis_id,
@@ -1765,8 +1779,10 @@ async def get_synthesis_link(
         f"Stored {length}{payload['content_type'] or 'audio'} (synthesis_id '{synthesis_id}').\n"
         f"Download link (valid{expires}): {payload['url']}"
     )
-    return with_audio_block(
-        result(payload, text=text, summary_only=True), tool="audio.synthesis.get"
+    return await _with_audio_file(
+        result(payload, text=text, summary_only=True),
+        tool="audio.synthesis.get",
+        started=started,
     )
 
 
@@ -1803,30 +1819,98 @@ def _is_synthesis_download(url: str) -> bool:
     }
 
 
+@asynccontextmanager
+async def _open_synthesized_audio(url: str) -> AsyncIterator[httpx.Response]:
+    """The stored clip's response, body unread."""
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
+        # Follow only the single Speko -> GCS hop, and give any other redirect
+        # back as it is. Keep the short link in both tool outputs, even when the
+        # player reads the bytes now.
+        async with client.stream("GET", url) as response:
+            location = response.headers.get("location", "")
+            if (
+                response.status_code != 302
+                or not _is_synthesis_download(url)
+                or not location.startswith("https://storage.googleapis.com/")
+            ):
+                yield response
+                return
+        async with client.stream("GET", location) as response:
+            yield response
+
+
 async def _download_synthesized_audio(url: str) -> bytes | None:
     """The stored clip, for the inline payload; None leaves the link to carry it."""
     try:
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
-            response = await client.get(url)
-            # Follow only the single Speko -> GCS hop. Keep the short link in
-            # both tool outputs, even when the player reads the bytes now.
-            if response.status_code == 302 and _is_synthesis_download(url):
-                location = response.headers.get("location", "")
-                if not location.startswith("https://storage.googleapis.com/"):
-                    return None
-                response = await client.get(location)
+        async with _open_synthesized_audio(url) as response:
+            content = await response.aread()
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         # The class name only: the message can carry the signed URL.
         logger.warning(
             "audio.synthesize could not read back the stored clip: %s", type(exc).__name__
         )
         return None
-    if response.status_code != 200 or not response.content:
+    if response.status_code != 200 or not content:
         logger.warning(
             "audio.synthesize could not read back the stored clip: http_%s", response.status_code
         )
         return None
-    return response.content
+    return content
+
+
+# The MP3 copy is an extra: it gets what is left of the request's time, at most
+# this long, and is skipped when little is left.
+_MP3_COPY_TIMEOUT_S = 60.0
+_MP3_COPY_MIN_S = 5.0
+_MP3_READ_BYTES = 256 * 1024
+# The server has one CPU for up to 80 requests, so long clips take turns. A clip
+# that is already made does not wait long for one.
+_mp3_copy_turn = asyncio.Semaphore(2)
+_MP3_TURN_WAIT_S = 10.0
+
+
+async def _mp3_copy(url: str) -> bytes | None:
+    """The stored WAV as an MP3 small enough to attach; None when it is too long for that."""
+    async with _open_synthesized_audio(url) as response:
+        response.raise_for_status()
+        encoder, mp3 = WavToMp3(), bytearray()
+        async for chunk in response.aiter_bytes(_MP3_READ_BYTES):
+            mp3 += await asyncio.to_thread(encoder.feed, chunk)
+            # The header gives the length; a WAV without one is measured as it grows.
+            if max(encoder.expected_bytes, len(mp3)) > MAX_AUDIO_BLOCK_BYTES:
+                return None
+        mp3 += await asyncio.to_thread(encoder.finish)
+    return bytes(mp3) if len(mp3) <= MAX_AUDIO_BLOCK_BYTES else None
+
+
+async def _with_audio_file(synthesized: ToolResult, *, tool: str, started: float) -> ToolResult:
+    """The result with its clip attached as a file, for the hosts that take one.
+
+    A WAV over the attachment limit is attached as an MP3 copy. Its link still
+    gives the WAV.
+    """
+    if not needs_compressed_copy(synthesized):
+        return with_audio_block(synthesized, tool=tool)
+    try:
+        await asyncio.wait_for(_mp3_copy_turn.acquire(), timeout=_MP3_TURN_WAIT_S)
+        try:
+            left = started + _LINKED_SYNTHESIS_TIMEOUT_S - time.monotonic()
+            if left < _MP3_COPY_MIN_S:
+                raise TimeoutError
+            mp3 = await asyncio.wait_for(
+                _mp3_copy(synthesized.structured_content["url"]),
+                timeout=min(_MP3_COPY_TIMEOUT_S, left),
+            )
+        finally:
+            _mp3_copy_turn.release()
+    except Exception as exc:
+        # An extra copy must never fail a synthesis that is already billed.
+        # The class name only: the message can carry the signed URL.
+        logger.warning("%s could not make the MP3 copy: %s", tool, type(exc).__name__)
+        return with_text_line(synthesized, COMPRESSED_COPY_FAILED_TEXT)
+    if mp3 is None:
+        return with_audio_block(synthesized, tool=tool)
+    return with_compressed_copy(synthesized, mp3, tool=tool)
 
 
 def _synthesis_result(
