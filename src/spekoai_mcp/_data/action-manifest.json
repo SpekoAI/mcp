@@ -11624,7 +11624,7 @@
     {
       "id": "agents.graph.replace",
       "version": 1,
-      "description": "Publish an authored execution graph as a NEW agent version. A graph change is a change to the agent, so it cuts a version the same way a config change does: the live config is carried forward unchanged and only the graph differs, which is what makes agents.rollback able to restore a previous workflow. WHOLE-OBJECT REPLACE — the graph you send becomes the graph, so read agents.graph.get first and send the full modified object, never a partial patch. Marks the graph source as \"authored\", which permanently protects it from the seeder. Rejects with INVALID_GRAPH plus the exact per-field reasons when the graph fails structural validation, and with VERSION_CONFLICT when a precondition failed — the message says whether the agent was published since you read it, the version you sent is not the live one, or the graph itself changed under you. Re-read with agents.graph.get and retry rather than forcing. A graph that saves can still come back with `warnings` (code GRAPH_LINT): legal shapes the validator flags, each naming the node, the edge and the fix. The graph IS saved; read them and replace again if the fix applies.",
+      "description": "Save an authored execution graph onto the agent DRAFT. It does NOT publish: calls keep running the live version until agents.deploy publishes the draft, and the returned `version` names that draft, not a live version. The draft holds any pending config edits too, and a draft older than the live release is first moved above it, taking the live config for every setting it never changed. agents.rollback cannot target a draft; use agents.deploy. WHOLE-OBJECT REPLACE — the graph you send becomes the graph, so read agents.graph.get first and send the full modified object, never a partial patch. Marks the graph source as \"authored\", which permanently protects it from the seeder. Rejects with INVALID_GRAPH plus the exact per-field reasons when the graph fails structural validation, and with VERSION_CONFLICT when a precondition failed — the message says whether the agent was published since you read it, the version you sent is not the live one, or the graph itself changed under you. Re-read with agents.graph.get and retry rather than forcing. A graph that saves can still come back with `warnings` (code GRAPH_LINT): legal shapes the validator flags, each naming the node, the edge and the fix. The graph IS saved; read them and replace again if the fix applies.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11638,7 +11638,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991,
-            "description": "Required. The version you EDITED FROM — the one agents.graph.get returned. Used as a concurrency token: if it is no longer the live version the write is refused rather than burying whoever published in between. The graph lands on a new version."
+            "description": "Required. The version you EDITED FROM — the one agents.graph.get returned. Used as a concurrency token: if it is no longer the live version the write is refused rather than burying whoever published in between. The graph lands on the agent draft, whose number is returned; it goes live only through agents.deploy."
           },
           "graph": {
             "type": "object",
