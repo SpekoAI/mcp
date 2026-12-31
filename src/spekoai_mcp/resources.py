@@ -14,7 +14,8 @@ from __future__ import annotations
 from fastmcp import FastMCP
 from fastmcp.exceptions import ResourceError
 
-from spekoai_mcp.docs import all_slugs, format_index, read_doc
+from spekoai_mcp.changelog import read_changelog
+from spekoai_mcp.docs import CHANGELOG_SLUG, all_slugs, format_index, read_doc
 
 
 def register_resources(mcp: FastMCP) -> None:
@@ -41,7 +42,9 @@ def register_resources(mcp: FastMCP) -> None:
         ),
         mime_type="text/markdown",
     )
-    def doc(slug: str) -> str:
+    async def doc(slug: str) -> str:
+        if slug == CHANGELOG_SLUG:
+            return await read_changelog()
         try:
             return read_doc(slug)
         except KeyError:

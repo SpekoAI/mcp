@@ -103,6 +103,7 @@ async def test_gemini_destructive_tools_are_the_call_and_ticket_sends(
         "support.ticket.create",
         "support.ticket.reply",
         "support.ticket.rate",
+        "pronunciations.update",
     }
 
 

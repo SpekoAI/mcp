@@ -19,7 +19,8 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from spekoai_mcp import search
-from spekoai_mcp.docs import format_index, get_entry, read_doc
+from spekoai_mcp.changelog import read_changelog
+from spekoai_mcp.docs import CHANGELOG_SLUG, format_index, get_entry, read_doc
 
 # One page of a doc. A tool-only client (OpenAI's Responses MCP integration
 # calls tools and reads no resources) pages through a long doc with
@@ -211,7 +212,8 @@ async def get_doc(
         title, body = "Speko documentation index", format_index()
     else:
         try:
-            title, body = get_entry(slug)["title"], read_doc(slug)
+            title = get_entry(slug)["title"]
+            body = await read_changelog() if slug == CHANGELOG_SLUG else read_doc(slug)
         except KeyError:
             raise ToolError(
                 f'Unknown doc slug {slug!r}. docs.get("index") lists the valid slugs.'

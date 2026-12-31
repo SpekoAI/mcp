@@ -142,6 +142,7 @@ CHATGPT_DESTRUCTIVE_TOOL_NAMES = {
     "support.ticket.create",  # sent to the Speko team
     "support.ticket.reply",  # sent to the Speko team
     "support.ticket.rate",  # replaces the earlier rating
+    "pronunciations.update",  # overwrites and removes saved words
 }
 
 # Every tool ChatGPT serves: (readOnlyHint, destructiveHint).
@@ -166,6 +167,8 @@ CHATGPT_ANNOTATIONS = {
     "audio.transcribe": (False, False),
     "audio.synthesize": (False, False),
     "audio.synthesis.get": (True, False),
+    "pronunciations.list": (True, False),
+    "pronunciations.update": (False, True),
     "agents.create": (False, False),
     "agents.update": (False, True),
     "agents.test_call": (False, False),

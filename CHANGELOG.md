@@ -2,13 +2,16 @@
 
 ## Unreleased
 
+- New tools `pronunciations.list` and `pronunciations.update`: a saved list of words and how to say them, shared by the workspace. An update sends only the words to add, change or remove. `audio.synthesize` uses the saved list in OAuth sessions, and says so when it changed the text; `useSavedPronunciations: false` leaves it out. In an API-key session send `useSavedPronunciations: true`. A word in `pronunciations` wins over the saved one.
+- `docs.get("changelog")` reads the public changelog, newest entries first. `docs.search` finds it for "what is new".
+- `sessions.phone.create` and the server instructions say to ask for the handoff number at most once per task, and not to ask or offer again after the user says no.
 - `audio.synthesize` voices a script that no allowed model takes in one request. It first sends the full text as before. Only after a `TEXT_TOO_LONG` refusal does it split the text at sentence ends, voice the parts with the provider, model and sample rate of the first part, and return one joined WAV with one cost. `parts` gives the place of each part in the text and in the audio. A joined file holds at most 69 minutes at 16 kHz, 46 at 24 kHz, 25 at 44.1 kHz or 23 at 48 kHz.
 - When a part fails, or time or credit runs out, `audio.synthesize` returns the finished parts and lists the missing text in `missing_parts`, with `may_be_billed` for each. It sends a part again only when the first try was certainly not billed.
 - `audio.synthesize` takes `timestamps`: start and end times for each sentence and word. The text of the result has them too, for apps that show the model only text: all sentences, and words up to 40,000 characters. They come from a transcription of the finished audio, which is billed. If it fails, the audio is still returned.
 - `audio.synthesize` takes `preview_voices`: up to 4 voice ids that speak the first sentence of the text. Each sample is billed.
 - `voices.search` says how to read `notice` and how to page the Voice Library with `library.next_cursor`. `accent` also takes a country.
 - `agents.update` says that an agent can transfer a call only with a `transfer_call` tool.
-- `audio.synthesize` documents `pronunciations`: `[{word, sayAs}]`, for a word the voice says wrong or an acronym it spells out. The list goes with each request and is not saved. When the server does not confirm that it used the list, the result says so.
+- `audio.synthesize` documents `pronunciations`: `[{word, sayAs}]`, for a word the voice says wrong or an acronym it spells out. The list goes with one request. When the server does not confirm that it used the list, the result says so.
 - `audio.synthesize` documents `speakBracketedText`. Text in square brackets is still not spoken by default. The result now names the text that was left out.
 - The `sampleRate` text of `audio.synthesize` no longer says that 16000, 44100 and 48000 usually fail: it depends on the provider and model. The tool description says that OAuth sessions always use the Platform endpoint, never the Router.
 - In Claude Code and Cowork, a synthesized WAV over 8 MB is attached as an MP3 copy (64 kbps), up to about 17 minutes of speech. Before, a clip longer than about 2.5 minutes came only as a download link, which some sandboxes cannot open. The link still gives the full WAV. `audio.synthesis.get` does the same for a stored clip.

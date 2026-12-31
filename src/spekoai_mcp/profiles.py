@@ -259,6 +259,9 @@ CONNECTOR_EXCLUDED_TOOL_NAMES: frozenset[str] = frozenset(
         # generation, and re-fetching what it generated
         "audio.synthesize",
         "audio.synthesis.get",
+        # only audio.synthesize reads this list
+        "pronunciations.list",
+        "pronunciations.update",
         # live session / call creation. `sessions.phone.create` is NOT here:
         # see DIRECTORY_CALLING_TOOL_NAMES.
         "sessions.create",
@@ -402,6 +405,8 @@ CHATGPT_PROFILE_TOOL_NAMES: list[str] = [
     "audio.transcribe",
     "audio.synthesize",
     "audio.synthesis.get",
+    "pronunciations.list",
+    "pronunciations.update",
     "agents.create",
     "agents.update",
     "agents.test_call",
@@ -438,6 +443,8 @@ DEFAULT_MANIFEST_ONLY_TOOL_NAMES: list[str] = [
     "sms.messages.list",
     "sms.messages.get",
     "sms.messages.send",
+    "pronunciations.list",
+    "pronunciations.update",
 ]
 
 _CHATGPT_PROFILE_TOOL_SET = frozenset(CHATGPT_PROFILE_TOOL_NAMES) | _CHATGPT_MANIFEST_TOOL_NAMES
@@ -565,6 +572,8 @@ GEMINI_PROFILE_TOOL_NAMES: list[str] = [
     "calls.recording.get",
     "sessions.phone.quote",
     "audio.synthesis.get",
+    "pronunciations.list",
+    "pronunciations.update",
     "support.ticket.list",
     "support.ticket.get",
     "audio.transcribe",
@@ -658,6 +667,8 @@ DICTATOR_PROFILE_TOOL_NAMES: list[str] = [
     "agents.test_call.get",
     "agents.calls.list",
     "audio.synthesis.get",
+    "pronunciations.list",
+    "pronunciations.update",
     "support.ticket.list",
     "support.ticket.get",
     # One-shot audio.
@@ -823,6 +834,7 @@ REPLIT_PROFILE_TOOL_NAMES: list[str] = [
     "audio.transcribe",
     "audio.synthesize",
     "audio.synthesis.get",
+    "pronunciations.list",
     "support.ticket.list",
     "support.ticket.get",
     # Writes last.
@@ -836,6 +848,7 @@ REPLIT_PROFILE_TOOL_NAMES: list[str] = [
     "sessions.create",
     "sessions.phone.create",
     "sessions.end",
+    "pronunciations.update",
     "support.ticket.create",
     "support.ticket.reply",
     "support.ticket.rate",

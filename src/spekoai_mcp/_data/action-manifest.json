@@ -29919,6 +29919,339 @@
       "secretOutputPaths": []
     },
     {
+      "id": "pronunciations.list",
+      "version": 1,
+      "description": "List the workspace's saved pronunciations: each word and how the voice says it (sayAs). audio.synthesize uses them when useSavedPronunciations is true. Change them with pronunciations.update.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "result"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "pronunciations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "word": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The word as it is written in the text."
+                    },
+                    "sayAs": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500,
+                      "description": "How to say it, spelled with ordinary letters (\"sum ifs\")."
+                    }
+                  },
+                  "required": [
+                    "word",
+                    "sayAs"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "pronunciations",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceLinks": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "mimeType": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "uri",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceVersion": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "data",
+          "warnings",
+          "resourceLinks"
+        ],
+        "additionalProperties": false
+      },
+      "effect": "read",
+      "requiredScopes": [
+        "speko:read"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "none",
+      "execution": "sync",
+      "profiles": [
+        "default",
+        "customer",
+        "chatgpt",
+        "replit",
+        "muse",
+        "dictator"
+      ],
+      "secretInputPaths": [],
+      "secretOutputPaths": []
+    },
+    {
+      "id": "pronunciations.update",
+      "version": 1,
+      "description": "Change the workspace's saved pronunciations, which everyone in the workspace shares. Send only the words to change: set adds a word or replaces how it is said, remove deletes words, and every other saved word stays. Use it when the user wants a name or term said the same way every time; for one request, pass pronunciations to audio.synthesize instead. The list holds up to 500 words. A word matches whole words in any letter case. Changing a word does not change audio that was already made.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "set": {
+            "default": [],
+            "description": "Words to add or change. Other saved words stay as they are.",
+            "$ref": "#/$defs/__schema0"
+          },
+          "remove": {
+            "default": [],
+            "description": "Words to remove from the saved list.",
+            "$ref": "#/$defs/__schema2"
+          }
+        },
+        "required": [
+          "set",
+          "remove"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/__schema1"
+            }
+          },
+          "__schema1": {
+            "type": "object",
+            "properties": {
+              "word": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "The word as it is written in the text."
+              },
+              "sayAs": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "description": "How to say it, spelled with ordinary letters (\"sum ifs\")."
+              }
+            },
+            "required": [
+              "word",
+              "sayAs"
+            ],
+            "additionalProperties": false
+          },
+          "__schema2": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/__schema3"
+            }
+          },
+          "__schema3": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "result"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "saved": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "removed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "not_found": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "saved",
+              "removed",
+              "not_found",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceLinks": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "mimeType": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "uri",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "resourceVersion": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "data",
+          "warnings",
+          "resourceLinks"
+        ],
+        "additionalProperties": false
+      },
+      "effect": "write",
+      "requiredScopes": [
+        "speko:write"
+      ],
+      "allowedPrincipals": [
+        "oauth-user",
+        "api-key"
+      ],
+      "idempotency": "optional",
+      "execution": "sync",
+      "profiles": [
+        "default",
+        "customer",
+        "chatgpt",
+        "replit",
+        "muse",
+        "dictator"
+      ],
+      "secretInputPaths": [],
+      "secretOutputPaths": []
+    },
+    {
       "id": "phone_numbers.whatsapp_connections.create",
       "version": 1,
       "description": "Connect a WhatsApp Business number through the customer's own Meta app, so a Speko agent answers WhatsApp voice calls to it (inbound only). phone_number_id is Meta's numeric phone number ID, not the phone number. access_token is a system user token with the whatsapp_business_management and whatsapp_business_messaging permissions; app_secret is the secret of the Meta app that receives the calls webhooks. Speko reads the number from Meta with the token before saving anything. The token and app secret are stored encrypted and never returned by any tool; do not repeat them in replies. agent_id is the agent that answers; without one the number answers no calls. One agent answers at most one WhatsApp number. The result carries webhook_url and verify_token: they go in the Meta app's WhatsApp webhook (Callback URL and Verify token), subscribed to the calls field. No call reaches Speko before that, nor while number.calling_status is not \"enabled\" (calling is turned on per number in WhatsApp Manager). phone_numbers.whatsapp_connections.list shows both values again. Connecting charges nothing. Retrying is safe: the same phone_number_id, access_token and app_secret return the live connection unchanged. Errors: WHATSAPP_TOKEN_INVALID (Meta refused the token; make a new system user token with both permissions), WHATSAPP_APP_SECRET_INVALID (app_secret is not from the Meta app that issued the token), WHATSAPP_NUMBER_NOT_FOUND (the token sees no number with that ID), WHATSAPP_NUMBER_NOT_CLOUD_API (the number is not registered on the WhatsApp Cloud API, or runs on the On-Premises API; register it on the Cloud API), WHATSAPP_NUMBER_ON_BUSINESS_APP (the number is also on the WhatsApp Business app; calling needs a number used only with the Cloud API), WHATSAPP_NUMBER_ALREADY_CONNECTED (connected elsewhere or with other secrets; disconnect it first with phone_numbers.whatsapp_connections.delete), AGENT_ALREADY_LINKED (the agent answers another WhatsApp number), AGENT_NOT_FOUND, WHATSAPP_GRAPH_UNAVAILABLE (Meta did not answer; retry).",

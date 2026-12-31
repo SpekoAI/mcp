@@ -107,6 +107,7 @@ WRITE_TOOL_NAMES = {
     "support.ticket.create",
     "support.ticket.reply",
     "support.ticket.rate",
+    "pronunciations.update",
 }
 
 
@@ -198,6 +199,7 @@ async def test_destructive_tools_are_the_overwrite_and_the_sends(
         "support.ticket.create",
         "support.ticket.reply",
         "support.ticket.rate",
+        "pronunciations.update",
     }
 
 

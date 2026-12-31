@@ -251,7 +251,13 @@ _MANIFEST_ACTION_IDS: frozenset[str] = frozenset(entry["id"] for entry in action
 # ticket and a reply are sent to the Speko team and cannot be unsent; a rating
 # replaces the earlier one.
 DESTRUCTIVE_HINT_ACTION_IDS: frozenset[str] = frozenset(
-    {"support.ticket.create", "support.ticket.reply", "support.ticket.rate"}
+    {
+        "support.ticket.create",
+        "support.ticket.reply",
+        "support.ticket.rate",
+        # Overwrites and removes entries of a list the whole workspace shares.
+        "pronunciations.update",
+    }
 )
 
 

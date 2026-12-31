@@ -164,15 +164,17 @@ logger = logging.getLogger(__name__)
 # it: ChatGPT does not (no credit links there), and pointing a model at a tool
 # its host withholds dead-ends it. The profile is fixed per deployment.
 _HANDOFF_WITH_QUOTE = """
-    Before phoning a business about the user's own account or booking (a bank,
-    airline), get the number to bring them in on if the other side asks for the
-    account holder: call sessions.phone.quote first and confirm its
-    savedHandoffNumber, else ask. Pass it as handoff.to on sessions.phone.create.
+    Before phoning a business about the user's account or booking (bank, airline),
+    get a number to bring them in if asked for the account holder: confirm
+    savedHandoffNumber from sessions.phone.quote, else ask once a task. Pass as
+    handoff.to on sessions.phone.create. After a no or "leave me out", never
+    offer again.
 """
 _HANDOFF_WITHOUT_QUOTE = """
     Before phoning a business about the user's own account or booking (a bank,
-    airline), ask for the number to bring them in on if the other side asks for
-    the account holder. Pass it as handoff.to on sessions.phone.create.
+    airline), ask, once a task, for the number to bring them in on if the other
+    side asks for the account holder. Pass it as handoff.to on sessions.phone.create.
+    After a no or "leave me out", never offer again.
 """
 
 

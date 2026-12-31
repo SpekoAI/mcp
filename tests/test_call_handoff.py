@@ -69,6 +69,8 @@ async def test_every_calling_surface_tells_the_model_to_ask(profile, monkeypatch
     tool = next(t for t in await create_server().list_tools() if t.name == "sessions.phone.create")
     assert "body.handoff.to" in tool.description
     assert "account holder" in tool.description
+    assert "once per task" in tool.description
+    assert "never ask or offer again" in tool.description
     assert "handoff" in tool.parameters["properties"]["body"]["description"]
 
 
@@ -98,5 +100,7 @@ async def test_instructions_point_at_the_saved_number_only_where_the_quote_is_se
         monkeypatch.delenv(DEFAULT_PROFILE_ENV_VAR, raising=False)
     instructions = create_server().instructions or ""
     assert "handoff.to on sessions.phone.create" in instructions
+    assert "once a task" in instructions
+    assert "never offer again" in instructions
     assert ("sessions.phone.quote" in instructions) is serves_quote
     assert ("savedHandoffNumber" in instructions) is serves_quote

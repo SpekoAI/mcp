@@ -61,13 +61,35 @@ def load_manifest() -> list[DocEntry]:
     return json.loads(raw)
 
 
+CHANGELOG_SLUG = "changelog"
+
+# Not bundled: `changelog.read_changelog` fetches the text when it is read.
+# This entry puts it in the index, and `_CHANGELOG_BODY` is what search matches.
+_CHANGELOG_ENTRY: DocEntry = {
+    "slug": CHANGELOG_SLUG,
+    "source": "https://speko.com/changelog",
+    "package_name": "speko.com",
+    "npm_or_pypi": None,
+    "status": "stable",
+    "kind": "site",
+    "title": "Speko changelog: what is new",
+    "summary": "Recent releases, newest first: new models, API features and fixes. Read live.",
+    "pricing": False,
+}
+_CHANGELOG_BODY = (
+    "# Speko changelog: what is new\n\n"
+    "What's new in Speko: release notes and latest updates, newest first. "
+    'Read them with docs.get("changelog").\n'
+)
+
+
 def visible_manifest() -> list[DocEntry]:
     """The docs this deployment serves. A surface that names no price
     (`payment.hides_pricing`: OpenAI's plugin guidelines 1.3 and 5.1) gets no
     pricing doc: not in the index, not in search, not by slug."""
     from spekoai_mcp.payment import hides_pricing
 
-    manifest = load_manifest()
+    manifest = [*load_manifest(), _CHANGELOG_ENTRY]
     if hides_pricing():
         return [entry for entry in manifest if not entry.get("pricing", False)]
     return manifest
@@ -187,6 +209,8 @@ def without_plan_prices(body: str) -> str:
 def _body(slug: str, hide_prices: bool) -> str:
     """A bundled doc's text. Cached: the bundle does not change while the
     process runs, and docs.search reads every doc on each query."""
+    if slug == CHANGELOG_SLUG:
+        return _CHANGELOG_BODY
     body = (files(_DOCS_PACKAGE) / f"{slug}.md").read_text(encoding="utf-8")
     return without_plan_prices(body) if hide_prices else body
 
@@ -236,8 +260,9 @@ def format_index() -> str:
             "guide details generated from docs.speko.dev. "
             "`spekoai://docs/llms` is the compact index; READMEs are "
             "package-level prose walkthroughs. The speko.com pages are copies "
-            "taken when this server was built; each names its live URL and "
-            "each benchmark row its measurement date."
+            "taken when this server was built, except the changelog, which is "
+            "read live; each names its live URL and each benchmark row its "
+            "measurement date."
         ),
         "",
     ]

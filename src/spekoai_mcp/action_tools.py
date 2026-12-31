@@ -1090,6 +1090,11 @@ def synthesize_body_doc(profile: str | None) -> str:
         else "a 'provider:model' id such as 'soniox:tts-rt-v2'; on a Speko-managed key, "
         "pin a model the catalog marks priced: true"
     )
+    saved_source = (
+        "the list pronunciations.update saves"
+        if _serves("pronunciations.update", profile)
+        else "the workspace's saved list"
+    )
     return (
         "JSON body for POST /v1/synthesize. Required: text (1-50000 chars, must contain a "
         "speakable character) and intent ({language, region?: string, optimizeFor?: "
@@ -1101,8 +1106,10 @@ def synthesize_body_doc(profile: str | None) -> str:
         "the resolved model is instruction-capable), spokenForm (bool; normalizes markdown, "
         "URLs and numbers before synthesis), pronunciations ([{word, sayAs}], up to 500; use it "
         "when a word is mispronounced or an acronym is spelled out: {word: 'SUMIFS', sayAs: "
-        "'sum ifs'}; matches whole words in any letter case; not saved, so send it on every "
-        "request), speakBracketedText (bool; text in [square brackets] is not spoken unless "
+        "'sum ifs'}; matches whole words in any letter case; for this request only), "
+        f"useSavedPronunciations (bool; also apply {saved_source}; an entry in pronunciations "
+        "wins; on by default in an OAuth session, send false to leave it out), "
+        "speakBracketedText (bool; text in [square brackets] is not spoken unless "
         "this is true; voice tags such as [laughs] stay tags), sampleRate (omit it unless the "
         "user needs a specific rate: nearly every provider serves 24000; 16000, 44100 and "
         "48000 depend on the provider and model, and a 422 means this one cannot serve it), "
@@ -1346,8 +1353,9 @@ def phone_session_doc(profile: str | None) -> str:
         "Before calling a business about the user's own account, card or booking (bank, "
         "card issuer, airline, hotel, insurer, utility, government office, clinic), get the "
         "number to bring the user in on if the other side asks for the account holder: "
-        f"{handoff_source}. Pass it as body.handoff.to (calls without agentId only). If the "
-        "user declines, call without it. Don't ask for other calls.\n\n"
+        f"{handoff_source}. Pass it as body.handoff.to (calls without agentId only). Ask "
+        'once per task; after a no or "leave me out", never ask or offer again: call '
+        "without it. Don't ask for other calls.\n\n"
         "maxDurationSeconds sets a hard call limit. ChatGPT and connector calls "
         "default to 5 minutes, or 30 with handoff; a phone-queue call needs 1800-3600 "
         f"(a shared caller ID stops at 10).{hang_up}\n\n"
@@ -1527,6 +1535,13 @@ async def _post_linked_synthesis(
         body={
             **body,
             "delivery": "link",
+            # An API-key session must ask: the field takes the request off the Router.
+            **(
+                {"useSavedPronunciations": True}
+                if http_client.router_bearer_token() is None
+                and "useSavedPronunciations" not in body
+                else {}
+            ),
             **({"searchRef": search_ref} if search_ref else {}),
         },
         timeout=_LINKED_SYNTHESIS_TIMEOUT_S,
@@ -2050,6 +2065,8 @@ async def _narrate(
     }
     if "pronunciationsApplied" in merged:
         payload["pronunciations_applied"] = merged["pronunciationsApplied"]
+    if merged.get("savedPronunciationsApplied"):
+        payload["saved_pronunciations_applied"] = True
     if notes:
         payload["warnings"] = notes
     route = " ".join(str(merged[key]) for key in ("provider", "model") if merged[key])
@@ -2180,7 +2197,7 @@ def _word_time_lines(words: list[dict[str, Any]], max_chars: int) -> list[str]:
     if count:
         lines += [
             "Word times (each word, then its start in seconds; the end follows only before a "
-            "pause, otherwise the word ends where the next one starts):",
+            "pause, otherwise the word ends within 0.05 s of the next start):",
             listed,
         ]
     if count < len(words):
@@ -2354,6 +2371,8 @@ async def _preview_voices(body: dict[str, Any], voices: list[str], *, started: f
     )
     if "pronunciationsApplied" in merged:
         payload["pronunciations_applied"] = merged["pronunciationsApplied"]
+    if merged.get("savedPronunciationsApplied"):
+        payload["saved_pronunciations_applied"] = True
     if notes:
         payload["warnings"] = notes
     if left_out:
@@ -2614,7 +2633,10 @@ async def _linked_result(link: Any, *, too_large_to_transcribe: str | None = Non
         payload["pronunciations_applied"] = link["pronunciationsApplied"]
     notes = _spoken_text_notes(link.get("warnings"))
     if notes:
-        payload["warnings"] = notes
+        payload["warnings"] = list(notes)
+    if link.get("savedPronunciationsApplied") is True:
+        payload["saved_pronunciations_applied"] = True
+        notes.insert(0, "The workspace's saved pronunciations were used.")
 
     # The bundled player (and hosts that save the payload) read `audio_base64`;
     # a text-only host gets nothing from it and relies on the URL in the text.

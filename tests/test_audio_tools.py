@@ -215,7 +215,7 @@ async def test_synthesize_posts_the_body_and_returns_base64_audio(
 
     assert seen["method"] == "POST"
     assert seen["path"] == "/v1/synthesize"
-    assert seen["body"] == {**body, "delivery": "link"}
+    assert seen["body"] == {**body, "delivery": "link", "useSavedPronunciations": True}
     assert "delivery" not in body
     assert seen["timeout"] == action_tools._LINKED_SYNTHESIS_TIMEOUT_S
     assert out.content[0].text == f"Synthesized {len(MP3)} bytes of audio/mpeg."
@@ -891,6 +891,58 @@ async def test_a_server_that_ignores_pronunciations_is_not_passed_over(
     texts = " ".join(getattr(block, "text", "") for block in out.content)
     assert ("did not confirm that it used `pronunciations`" in texts) is warned
     assert out.structured_content.get("pronunciations_applied") == link.get("pronunciationsApplied")
+
+
+async def test_an_oauth_session_uses_the_saved_pronunciations_and_hears_about_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    big = action_tools._INLINE_AUDIO_MAX_BYTES + 1
+    sent: list[dict[str, Any]] = []
+
+    async def fake_raw(
+        method: str, path: str, *, body: Any = None, timeout: float = 60.0
+    ) -> SpekoRawResponse:
+        sent.append(body)
+        used = body["useSavedPronunciations"]
+        return _link_response(sizeBytes=big, savedPronunciationsApplied=used)
+
+    monkeypatch.setattr(http_client, "call_speko_api_raw", fake_raw)
+    body: dict[str, Any] = {"text": "Isa", "intent": {"language": "en"}}
+
+    used = await action_tools.synthesize_speech(body)
+    left_out = await action_tools.synthesize_speech({**body, "useSavedPronunciations": False})
+
+    assert [item["useSavedPronunciations"] for item in sent] == [True, False]
+    assert used.structured_content["saved_pronunciations_applied"] is True
+    assert "saved pronunciations were used" in used.content[0].text
+    assert "saved_pronunciations_applied" not in left_out.structured_content
+    assert "saved pronunciations" not in left_out.content[0].text
+
+
+async def test_an_api_key_session_sends_the_saved_list_only_when_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def fake_raw(
+        method: str, path: str, *, body: Any = None, timeout: float = 60.0
+    ) -> SpekoRawResponse:
+        sent.append(body)
+        return SpekoRawResponse(content=MP3, content_type="audio/mpeg")
+
+    monkeypatch.setattr(http_client, "call_speko_api_raw", fake_raw)
+    monkeypatch.setattr(http_client, "router_bearer_token", lambda: "sk_test")
+    # `speed` alone already takes the request to Platform.
+    body: dict[str, Any] = {"text": "Isa", "intent": {"language": "en"}, "speed": 1.1}
+
+    await action_tools.synthesize_speech(body)
+    await action_tools.synthesize_speech({**body, "useSavedPronunciations": True})
+
+    assert "useSavedPronunciations" not in sent[0]
+    assert sent[1]["useSavedPronunciations"] is True
+    plain = {"text": "Isa", "intent": {"language": "en"}}
+    assert action_tools._router_speech_payload(plain) is not None
+    assert action_tools._router_speech_payload({**plain, "useSavedPronunciations": True}) is None
 
 
 async def test_the_synthesis_link_is_a_fetchable_transcription_source(
@@ -3012,8 +3064,9 @@ async def test_search_ref_goes_to_the_platform_beside_an_unchanged_body(
     body = {"text": "hi", "intent": {"language": "en"}, "voice": "Charon"}
     await action_tools.synthesize_speech(body, _REF)
     await action_tools.synthesize_speech(body)
-    assert sent[0] == {**body, "delivery": "link", "searchRef": _REF}
-    assert sent[1] == {**body, "delivery": "link"}
+    platform_body = {**body, "delivery": "link", "useSavedPronunciations": True}
+    assert sent[0] == {**platform_body, "searchRef": _REF}
+    assert sent[1] == platform_body
 
 
 def test_search_ref_is_lifted_out_of_the_body() -> None:

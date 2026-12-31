@@ -223,7 +223,8 @@ async def test_long_text_that_a_model_takes_is_one_unchanged_call(install: Any) 
     platform = install(_Platform(limit=None))
     body = _body(20_000, constraints={"allowedProviders": {"tts": ["cartesia"]}})
     out = await action_tools.synthesize_speech(body, "ref-1")
-    assert platform.sent == [{**body, "delivery": "link", "searchRef": "ref-1"}]
+    added = {"delivery": "link", "useSavedPronunciations": True, "searchRef": "ref-1"}
+    assert platform.sent == [{**body, **added}]
     assert platform.joins == []
     assert "parts" not in _data(out)
 
@@ -785,3 +786,19 @@ async def test_preview_voices_raises_when_every_voice_fails(install: Any) -> Non
 async def test_preview_voices_needs_a_voice() -> None:
     with pytest.raises(ToolError, match="at least one voice"):
         await action_tools.synthesize_speech(_body(100), preview_voices=[" "])
+
+
+@pytest.mark.parametrize("complete", [True, False])
+async def test_every_part_uses_the_saved_pronunciations(install: Any, complete: bool) -> None:
+    def answer(number: int, body: dict[str, Any]) -> Any:
+        if number == 3 and not complete:
+            return SpekoApiError(500, "The provider stopped.", code="PROVIDER_ERROR")
+        # Only one part has a saved word.
+        return {"savedPronunciationsApplied": number == 2}
+
+    platform = install(_Platform(answer=answer))
+    out = await action_tools.synthesize_speech(_body(9_000))
+    assert len(platform.sent) > 2
+    assert all(body["useSavedPronunciations"] is True for body in platform.sent)
+    assert out.structured_content["saved_pronunciations_applied"] is True
+    assert out.structured_content.get("complete", True) is complete

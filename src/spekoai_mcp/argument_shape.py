@@ -284,7 +284,7 @@ def _repair_synthesize_body(body: dict[str, Any]) -> dict[str, Any]:
     speed = body.get("speed")
     if isinstance(speed, str) and _NUMBER.fullmatch(speed.strip()):
         body["speed"] = float(speed)
-    for flag in ("spokenForm", "speakBracketedText"):
+    for flag in ("spokenForm", "speakBracketedText", "useSavedPronunciations"):
         value = body.get(flag)
         if isinstance(value, str) and value.strip().lower() in ("true", "false"):
             body[flag] = value.strip().lower() == "true"

@@ -222,6 +222,8 @@ def merged_link(parts: list[Part]) -> dict[str, Any]:
     applied = [link.get("pronunciationsApplied") for link in links]
     if all(isinstance(value, bool) for value in applied):
         merged["pronunciationsApplied"] = any(applied)
+    if any(link.get("savedPronunciationsApplied") is True for link in links):
+        merged["savedPronunciationsApplied"] = True
     return merged
 
 
