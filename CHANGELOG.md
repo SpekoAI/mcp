@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `audio.synthesize` voices a script that no allowed model takes in one request. It first sends the full text as before. Only after a `TEXT_TOO_LONG` refusal does it split the text at sentence ends, voice the parts with the provider, model and sample rate of the first part, and return one joined WAV with one cost. `parts` gives the place of each part in the text and in the audio. A joined file holds at most 69 minutes at 16 kHz, 46 at 24 kHz, 25 at 44.1 kHz or 23 at 48 kHz.
+- When a part fails, or time or credit runs out, `audio.synthesize` returns the finished parts and lists the missing text in `missing_parts`, with `may_be_billed` for each. It sends a part again only when the first try was certainly not billed.
+- `audio.synthesize` takes `timestamps`: start and end times for each sentence and word. The text of the result has them too, for apps that show the model only text: all sentences, and words up to 40,000 characters. They come from a transcription of the finished audio, which is billed. If it fails, the audio is still returned.
+- `audio.synthesize` takes `preview_voices`: up to 4 voice ids that speak the first sentence of the text. Each sample is billed.
 - `voices.search` says how to read `notice` and how to page the Voice Library with `library.next_cursor`. `accent` also takes a country.
 - `agents.update` says that an agent can transfer a call only with a `transfer_call` tool.
 - `audio.synthesize` documents `pronunciations`: `[{word, sayAs}]`, for a word the voice says wrong or an acronym it spells out. The list goes with each request and is not saved. When the server does not confirm that it used the list, the result says so.

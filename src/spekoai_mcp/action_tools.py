@@ -23,6 +23,7 @@ import socket
 import struct
 import time
 import typing
+from collections import deque
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -38,7 +39,7 @@ from fastmcp.tools import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
-from spekoai_mcp import http_client, payment, top_up_refusal_memory
+from spekoai_mcp import http_client, narration, payment, top_up_refusal_memory
 from spekoai_mcp.apps import (
     AUDIO_PLAYER_APP,
     AUDIO_PLAYER_META,
@@ -53,6 +54,7 @@ from spekoai_mcp.audio_block import (
     with_audio_block,
     with_compressed_copy,
     with_text_line,
+    with_unstored_audio,
 )
 from spekoai_mcp.maintenance import require_open
 from spekoai_mcp.phone_prompt_advice import advise
@@ -65,7 +67,7 @@ from spekoai_mcp.profiles import (
     session_can_call,
 )
 from spekoai_mcp.read_aloud_offer import with_read_aloud_offer
-from spekoai_mcp.tool_text import payload_text
+from spekoai_mcp.tool_text import TEXT_CHAR_CEILING, payload_text
 from spekoai_mcp.voicemail_notice import with_voicemail_notice
 from spekoai_mcp.wav_to_mp3 import WavToMp3
 
@@ -1405,6 +1407,20 @@ def profile_tool_texts(profile: str | None) -> dict[str, tuple[str | None, dict[
     }
 
 
+SYNTHESIZE_TIMESTAMPS_DOC = (
+    "Also return start and end times in seconds for every sentence and word of the audio, to "
+    "time scenes and subtitles to the voice. They are measured by transcribing the finished "
+    "clip, which is billed as a transcription on top of the speech. The text of the result has "
+    "every sentence time, and the word times of about the first 20 minutes; `words` in the "
+    "structured result has all of them, for apps that read it."
+)
+SYNTHESIZE_PREVIEW_VOICES_DOC = (
+    "Up to 4 voice ids to compare before choosing. Speaks only the first sentence of text (at "
+    "most 200 characters) in each voice and returns one clip per voice; nothing else is "
+    "synthesized. Each sample is billed as a normal synthesis."
+)
+
+
 async def synthesize_speech(
     body: Annotated[dict[str, Any], Field(description=synthesize_body_doc(None))],
     search_ref: Annotated[
@@ -1414,6 +1430,14 @@ async def synthesize_speech(
             "from, copied unchanged. Omit it for a voice from anywhere else. It does not "
             "change the audio."
         ),
+    ] = None,
+    timestamps: Annotated[
+        bool,
+        Field(description=SYNTHESIZE_TIMESTAMPS_DOC),
+    ] = False,
+    preview_voices: Annotated[
+        list[str] | None,
+        Field(description=SYNTHESIZE_PREVIEW_VOICES_DOC),
     ] = None,
 ) -> ToolResult:
     """Synthesize speech from text, returning a download link and base64 audio.
@@ -1427,6 +1451,14 @@ async def synthesize_speech(
     no `synthesis_id` and no link; such a clip is not stored, so do not look
     for an id.
 
+    Text that no allowed model takes in one request is voiced in parts, split
+    at sentence ends, with one voice and model, and joined into one WAV. A
+    joined file holds at most 69 minutes at 16 kHz, 46 at 24 kHz, 25 at 44.1 kHz
+    or 23 at 48 kHz. Longer narrations come back as separate parts in order.
+    One call works for less than 5 minutes: when time or credit runs out, the
+    result has the finished parts and names the text that is missing, so only
+    that text has to be sent again. Finished parts are billed.
+
     Served by the Speko Router when the request is one the Router's speech body
     can express, and by the Platform endpoint otherwise — a request naming
     `speed`, `instructions`, `spokenForm`, `pronunciations`,
@@ -1439,13 +1471,65 @@ async def synthesize_speech(
     if repeat is not None:
         raise ToolError(repeat)
     try:
-        synthesized = await _synthesize_speech(body, search_ref)
+        if preview_voices:
+            return _with_unconfirmed_pronunciations(
+                body, await _preview_voices(body, preview_voices, started=started)
+            )
+        text = body.get("text")
+        clips: list[_Clip] | None = None
+        language = _body_language(body)
+        timed = timestamps and language is not None
+        # A clip over the transcription limit cannot be timed, so it goes in parts at once.
+        size = narration.PART_MAX_CHARS if timed and _outgrows_timing(body) else None
+        if size is None:
+            try:
+                synthesized = await _synthesize_speech(body, search_ref)
+            except ToolError as error:
+                if _error_code(error) == TEXT_TOO_LONG_CODE and isinstance(text, str):
+                    size = narration.part_size_from_refusal(str(error), text)
+                if size is None:
+                    raise
+        if size is not None:
+            synthesized, clips = await _narrate(
+                body,
+                search_ref,
+                size=min(size, narration.PART_MAX_CHARS),
+                timestamps=timed,
+                started=started,
+            )
     except ToolError as error:
         top_up_refusal_memory.remember(body, error)
         raise
+    if timed and language is not None:
+        synthesized = await _with_timings(
+            synthesized,
+            [_result_clip(synthesized)] if clips is None else clips,
+            language,
+            started=started,
+        )
+    elif timestamps:
+        synthesized = with_text_line(
+            synthesized, "No word times were made, because the request names no language."
+        )
     synthesized = _with_unconfirmed_pronunciations(body, synthesized)
-    return await _with_audio_file(
-        with_read_aloud_offer(synthesized), tool="audio.synthesize", started=started
+    if (synthesized.structured_content or {}).get("complete") is not False:
+        synthesized = with_read_aloud_offer(synthesized)
+    return await _with_audio_file(synthesized, tool="audio.synthesize", started=started)
+
+
+async def _post_linked_synthesis(
+    body: dict[str, Any], search_ref: str | None = None
+) -> http_client.SpekoRawResponse:
+    """POST /v1/synthesize asking for a stored link, with the long-clip timeout."""
+    return await http_client.call_speko_api_raw(
+        "POST",
+        "/v1/synthesize",
+        body={
+            **body,
+            "delivery": "link",
+            **({"searchRef": search_ref} if search_ref else {}),
+        },
+        timeout=_LINKED_SYNTHESIS_TIMEOUT_S,
     )
 
 
@@ -1468,16 +1552,7 @@ async def _synthesize_speech(body: dict[str, Any], search_ref: str | None = None
                 ) from exc
 
     try:
-        raw = await http_client.call_speko_api_raw(
-            "POST",
-            "/v1/synthesize",
-            body={
-                **body,
-                "delivery": "link",
-                **({"searchRef": search_ref} if search_ref else {}),
-            },
-            timeout=_LINKED_SYNTHESIS_TIMEOUT_S,
-        )
+        raw = await _post_linked_synthesis(body, search_ref)
     except (http_client.SpekoApiError, http_client.SpekoAuthError) as exc:
         raise tool_error(exc, next_step=next_step_for_error(exc, path="/v1/synthesize")) from exc
     if not raw.content:
@@ -1490,6 +1565,814 @@ async def _synthesize_speech(body: dict[str, Any], search_ref: str | None = None
         raw.content,
         content_type=raw.content_type,
         sample_rate=body.get("sampleRate"),
+    )
+
+
+_PREVIEW_MAX_VOICES = 4
+_PREVIEW_MAX_CHARS = 200
+
+# Parts voiced side by side after the first.
+_NARRATION_CONCURRENCY = 6
+# The whole tool call ends inside `_LINKED_SYNTHESIS_TIMEOUT_S`, as one synthesis
+# does. A part starts only when it should finish this long before that, which
+# leaves time to join the parts. A slower part gets until `_NARRATION_WAIT_S`.
+_NARRATION_FINISH_S = 35.0
+_NARRATION_WAIT_S = 15.0
+# How much slower than the slowest finished part the next one may run.
+_NARRATION_PACE_MARGIN = 1.25
+_NARRATION_RETRY_DELAY_S = 3.0
+_JOIN_MIN_S = 5.0
+# The server joins at most this many clips into one file.
+_JOIN_MAX_PARTS = 100
+_TIMING_MIN_S = 10.0
+# Timing passes upload each part (~10 MB) to the transcriber, so they run two at
+# a time: six at once answered 503 on a one-instance staging preview.
+_TIMING_CONCURRENCY = 2
+# Word times in the text block, for hosts whose model reads only that: about 20
+# minutes of speech, and about 15,000 tokens.
+_WORD_TIMES_MAX_CHARS = 40_000
+_LANGUAGE_CODE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z]{2})?")
+
+
+def _error_code(error: ToolError) -> str | None:
+    return getattr(error.__cause__, "code", None)
+
+
+def _is_unbilled(exc: Exception) -> bool:
+    """Whether the server refused the request before a provider spoke any of it.
+
+    A synthesis that fails after its first audio is billed, and a request with
+    no answer may still finish. Only what is certain counts as unbilled.
+    """
+    if isinstance(exc, http_client.SpekoAuthError):
+        return True
+    if not isinstance(exc, http_client.SpekoApiError):
+        return False
+    if exc.status_code == 0:
+        return isinstance(exc.__cause__, httpx.ConnectError | httpx.ConnectTimeout)
+    if exc.code == ALL_PROVIDERS_FAILED_CODE or exc.code in payment.PAYMENT_CODES:
+        return True
+    return (
+        400 <= exc.status_code < 500
+        and exc.status_code != 408
+        and not (exc.code or "").startswith("PROVIDER_")
+    )
+
+
+def _part_failure(exc: Exception) -> str:
+    """Why a part failed. Leaves out "retry the request": that would bill every part again."""
+    if payment.is_payment_refusal(exc):
+        return str(tool_error(exc, next_step=next_step_for_error(exc, path="/v1/synthesize")))
+    summary = http_client.error_summary(exc)
+    trace_id = getattr(exc, "trace_id", None)
+    return f"{summary} (trace_id={trace_id})" if trace_id else summary
+
+
+async def _voice_part(
+    part: narration.Part, body: dict[str, Any], *, give_up_at: float, search_ref: str | None = None
+) -> Exception | None:
+    """Voice one part. Fills in the part, and returns the error when it failed."""
+    part.error, part.may_be_billed = None, False
+    try:
+        raw = await asyncio.wait_for(
+            _post_linked_synthesis({**body, "text": part.text}, search_ref),
+            timeout=max(1.0, give_up_at - time.monotonic()),
+        )
+        await _keep_part_audio(part, raw)
+    except asyncio.TimeoutError as exc:
+        failure: Exception = http_client.SpekoApiError(
+            0, "Speko did not answer in time", code=http_client.READ_TIMEOUT_CODE
+        )
+        failure.__cause__ = exc
+    except Exception as exc:
+        # Whatever went wrong with this part, the finished parts still go out.
+        failure = exc
+        if not isinstance(exc, http_client.SpekoApiError | http_client.SpekoAuthError | ToolError):
+            logger.warning("audio.synthesize could not voice a part: %s", type(exc).__name__)
+            failure = ToolError("The part failed with an unexpected error.")
+    else:
+        return None
+    part.error = _part_failure(failure)
+    part.may_be_billed = not _is_unbilled(failure)
+    return failure
+
+
+async def _keep_part_audio(part: narration.Part, raw: http_client.SpekoRawResponse) -> None:
+    content_type = raw.content_type.split(";", 1)[0].strip().lower()
+    if content_type == "application/json":
+        try:
+            answer = json.loads(raw.content)
+        except ValueError:
+            answer = None
+        if (
+            not isinstance(answer, dict)
+            or not isinstance(answer.get("id"), str)
+            or not str(answer.get("url")).startswith("https://")
+        ):
+            raise ToolError("Speko synthesize returned no audio link.")
+        part.link = answer
+        return
+    if not raw.content:
+        raise ToolError("Speko synthesize returned an empty body.")
+    # The server voiced and billed the part but could not store it, so these
+    # bytes are the only copy. PCM goes on as MP3: several WAV parts would not
+    # fit in one tool result.
+    link: dict[str, Any] = {"contentType": raw.content_type}
+    part.audio = raw.content
+    rate = re.search(r"rate=(\d+)", raw.content_type)
+    if content_type in {"audio/pcm", "audio/l16"} and rate:
+        sample_rate = int(rate.group(1))
+        wav = _pcm_to_wav(raw.content, sample_rate)
+        try:
+            encoder = WavToMp3()
+            part.audio = await asyncio.to_thread(encoder.feed, wav) + encoder.finish()
+            link["contentType"] = "audio/mpeg"
+        except Exception as exc:
+            logger.warning("audio.synthesize could not make an MP3: %s", type(exc).__name__)
+            part.audio = wav
+            link["contentType"] = "audio/wav"
+        link["sampleRate"] = sample_rate
+        link["durationSeconds"] = round(len(raw.content) / (2 * sample_rate), 2)
+    part.link = link
+
+
+def _json_object(value: Any) -> dict[str, Any]:
+    """An object field as the server reads it: it also takes the object as a JSON string."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _pinned_to(body: dict[str, Any], link: dict[str, Any]) -> dict[str, Any]:
+    """The body for the other parts: the model and rate the first part got.
+
+    The first part's route is one the caller allowed, and a single
+    `provider:model` entry never fails over, so this only narrows the request.
+    """
+    pinned = dict(body)
+    provider, model, rate = link.get("provider"), link.get("model"), link.get("sampleRate")
+    if provider and model:
+        constraints = _json_object(body.get("constraints"))
+        allowed = _json_object(constraints.get("allowedProviders"))
+        pinned["constraints"] = {
+            **constraints,
+            "allowedProviders": {**allowed, "tts": [f"{provider}:{model}"]},
+        }
+        # It can name another model than the one that answered.
+        pinned.pop("model", None)
+    if rate in (16_000, 24_000, 44_100, 48_000):
+        pinned["sampleRate"] = rate
+    return pinned
+
+
+def _timing_max_seconds(sample_rate: Any) -> float:
+    """The longest WAV that is small enough to transcribe."""
+    rate = sample_rate if isinstance(sample_rate, int) else _DEFAULT_SPEECH_SAMPLE_RATE
+    return _MAX_AUDIO_BYTES / (rate * 2)
+
+
+def _outgrows_timing(body: dict[str, Any]) -> bool:
+    text = body.get("text")
+    limit = _timing_max_seconds(body.get("sampleRate"))
+    return isinstance(text, str) and narration.longest_seconds(text) > limit
+
+
+async def _voice_first_part(
+    text: str, body: dict[str, Any], size: int, *, give_up_at: float, search_ref: str | None
+) -> narration.Part:
+    """The first part, made smaller when it is refused as too long. Raises as one call does."""
+    size = min(size, narration.FIRST_PART_MAX_CHARS)
+    while True:
+        parts = narration.split_script(
+            text, size, speak_bracketed=body.get("speakBracketedText") is True
+        )
+        if not parts:
+            raise ToolError("text must contain at least one speakable character.")
+        first = parts[0]
+        failure = await _voice_part(first, body, give_up_at=give_up_at, search_ref=search_ref)
+        if failure is None:
+            return first
+        if getattr(failure, "code", None) == TEXT_TOO_LONG_CODE and size > 100:
+            size //= 2
+            continue
+        if isinstance(failure, ToolError):
+            raise failure
+        raise tool_error(
+            failure, next_step=next_step_for_error(failure, path="/v1/synthesize")
+        ) from failure
+
+
+async def _voice_other_parts(
+    parts: list[narration.Part], body: dict[str, Any], pace: float, *, deadline: float
+) -> None:
+    """Voice every part in `parts`, side by side. Fills them in; never raises for one.
+
+    `pace` is characters per second. A part that cannot finish in the time left
+    is not sent, because its audio would be billed and lost. A provider that is
+    busy gets fewer parts at a time, after a wait, until the time runs out.
+    Nothing new is sent after a refusal that the next part would get too, or
+    after a second failure.
+    """
+    queue = deque(parts)
+    running: dict[asyncio.Task[Exception | None], tuple[narration.Part, float]] = {}
+    slots = _NARRATION_CONCURRENCY
+    wait_until = 0.0
+    waits = failures = 0
+    stopped: str | None = None
+
+    try:
+        while True:
+            while queue and stopped is None and len(running) < slots:
+                part = queue[0]
+                now = time.monotonic()
+                needed = len(part.text) / pace * _NARRATION_PACE_MARGIN
+                if max(now, wait_until) + needed > deadline - _NARRATION_FINISH_S:
+                    queue.popleft()
+                    # A part that met a busy provider keeps that reason.
+                    part.error = (
+                        part.error or "Not sent: there was not enough time left in this call."
+                    )
+                    continue
+                if now < wait_until:
+                    break
+                queue.popleft()
+                voicing = _voice_part(part, body, give_up_at=deadline - _NARRATION_WAIT_S)
+                running[asyncio.create_task(voicing)] = (part, now)
+            if not running:
+                if not queue or stopped is not None:
+                    break
+                await asyncio.sleep(max(0.0, wait_until - time.monotonic()))
+                continue
+            waiting = queue and stopped is None and len(running) < slots
+            done, _ = await asyncio.wait(
+                running,
+                timeout=max(0.0, wait_until - time.monotonic()) if waiting else None,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for task in done:
+                part, started = running.pop(task)
+                failure = task.result()
+                if failure is None:
+                    waits = 0
+                    pace = min(pace, len(part.text) / max(0.001, time.monotonic() - started))
+                    if part.audio is not None:
+                        stopped = "Not sent: the server could not store the audio of another part."
+                    continue
+                code = getattr(failure, "code", None)
+                status = getattr(failure, "status_code", 0)
+                if code == TEXT_TOO_LONG_CODE and part.resplits < 3 and len(part.text) > 100:
+                    pieces = narration.split_script(
+                        part.text,
+                        len(part.text) // 2,
+                        offset=part.start,
+                        speak_bracketed=body.get("speakBracketedText") is True,
+                    )
+                    for piece in pieces:
+                        piece.resplits = part.resplits + 1
+                    at = parts.index(part)
+                    parts[at : at + 1] = pieces
+                    queue.extendleft(reversed(pieces))
+                    continue
+                busy = status == 429
+                down = code == ALL_PROVIDERS_FAILED_CODE and status >= 500 and not part.retried
+                if busy or down:
+                    # The parts still running are what the provider takes at a time.
+                    slots = max(1, min(slots, len(running)))
+                    pause = _NARRATION_RETRY_DELAY_S * 2 ** min(waits, 3)
+                    pause = max(pause, getattr(failure, "retry_after_seconds", None) or 0)
+                    wait_until = max(wait_until, time.monotonic() + pause)
+                    waits += 1
+                    if not part.may_be_billed:
+                        part.retried = part.retried or down
+                        queue.appendleft(part)
+                        continue
+                if payment.is_payment_refusal(failure):
+                    top_up_refusal_memory.remember(
+                        body, _with_cause(ToolError(part.error or ""), failure)
+                    )
+                failures += 1
+                refused = 400 <= status < 500 and not busy
+                if refused or isinstance(failure, http_client.SpekoAuthError) or failures > 1:
+                    stopped = "Not sent, because another part failed."
+    finally:
+        # Only a cancelled tool call leaves parts running.
+        for task in running:
+            task.cancel()
+
+    for part in queue:
+        part.error = part.error or stopped
+
+
+def _with_cause(error: ToolError, cause: Exception) -> ToolError:
+    error.__cause__ = cause
+    return error
+
+
+async def _join_parts(
+    parts: list[narration.Part], *, deadline: float
+) -> tuple[dict[str, Any] | None, str]:
+    """The stored parts as one file, or None and the reason. Joining bills nothing."""
+    ids = [(part.link or {}).get("id") for part in parts]
+    if not all(ids):
+        return None, "The server could not store every part, so they are not joined into one file."
+    if len(ids) > _JOIN_MAX_PARTS:
+        return None, f"One joined file takes at most {_JOIN_MAX_PARTS} parts, so they are separate."
+    left = deadline - time.monotonic()
+    if left < _JOIN_MIN_S:
+        return None, "There was no time left in this call to join the parts into one file."
+    try:
+        joined = await asyncio.wait_for(
+            http_client.call_speko_api("POST", "/v1/synthesize/join", {"ids": ids}), timeout=left
+        )
+        if str(joined.get("url")).startswith("https://"):
+            return joined, ""
+        reason = "the server returned no link"
+    except (http_client.SpekoApiError, http_client.SpekoAuthError) as exc:
+        reason = http_client.error_summary(exc)
+    except Exception as exc:
+        # The parts are voiced and billed: they go out whatever happens here.
+        logger.warning("audio.synthesize could not join the parts: %s", type(exc).__name__)
+        reason = "the server did not answer in time"
+    return None, f"The parts could not be joined into one file: {reason.rstrip('.')}."
+
+
+def _joined_offsets(joined: dict[str, Any], parts: list[narration.Part]) -> list[Any] | None:
+    """Where the server put each part in the joined file, when it says so for all of them."""
+    placed = joined.get("parts")
+    if not isinstance(placed, list) or len(placed) != len(parts):
+        return None
+    starts = [
+        spot.get("offsetSeconds")
+        for spot, part in zip(placed, parts, strict=True)
+        if isinstance(spot, dict) and spot.get("id") == (part.link or {}).get("id")
+    ]
+    if len(starts) != len(parts) or not all(isinstance(start, int | float) for start in starts):
+        return None
+    return starts
+
+
+def _part_entry(number: int, part: narration.Part, offset: float | None) -> dict[str, Any]:
+    link = part.link or {}
+    entry: dict[str, Any] = {
+        "part": number,
+        "start_char": part.start,
+        "end_char": part.end,
+        "offset_seconds": offset,
+        "duration_seconds": part.seconds,
+        "synthesis_id": link.get("id"),
+        "provider": link.get("provider"),
+        "model": link.get("model"),
+    }
+    if link.get("shortLinkUnavailable"):
+        entry["short_link_unavailable"] = True
+    elif link.get("url"):
+        entry["url"] = link["url"]
+        entry["expires_at"] = link.get("expiresAt")
+    if part.audio is not None:
+        entry["audio_base64"] = base64.b64encode(part.audio).decode("ascii")
+        entry["content_type"] = link.get("contentType")
+    return {key: value for key, value in entry.items() if value is not None}
+
+
+def _part_line(entry: dict[str, Any]) -> str:
+    facts = []
+    if "offset_seconds" in entry:
+        facts.append(f"starts {narration.format_timing(entry['offset_seconds'])}")
+    if "duration_seconds" in entry:
+        facts.append(f"{entry['duration_seconds']:.1f} s")
+    if "url" in entry:
+        where = entry["url"]
+    elif "synthesis_id" in entry:
+        where = (
+            "stored, link temporarily unavailable; audio.synthesis.get with synthesis_id "
+            f"'{entry['synthesis_id']}' gives one and bills nothing"
+        )
+    else:
+        where = "not stored; its only copy is the audio in this result"
+    about = f" ({', '.join(facts)})" if facts else ""
+    return f"Part {entry['part']}{about}: {where}"
+
+
+async def _narrate(
+    body: dict[str, Any], search_ref: str | None, *, size: int, timestamps: bool, started: float
+) -> tuple[ToolResult, list[_Clip]]:
+    """Voice a script in parts: one joined file, or every finished part and what is missing.
+
+    Also returns the clips to time, none of them when a part is missing.
+    """
+    text = str(body["text"])
+    deadline = started + _LINKED_SYNTHESIS_TIMEOUT_S
+    first_sent = time.monotonic()
+    first = await _voice_first_part(
+        text, body, size, give_up_at=deadline - _NARRATION_WAIT_S, search_ref=search_ref
+    )
+    now = time.monotonic()
+    pace = len(first.text) / max(0.001, now - first_sent)
+    link = first.link or {}
+    # No longer than the model finishes in the time left, or than one timing pass takes.
+    in_time = int(pace * (deadline - _NARRATION_FINISH_S - now) / _NARRATION_PACE_MARGIN) - 1
+    size = min(size, max(narration.FIRST_PART_MAX_CHARS, in_time))
+    if timestamps:
+        seconds = _timing_max_seconds(link.get("sampleRate"))
+        size = min(size, narration.chars_within(text, seconds))
+    rest = narration.split_script(
+        text[first.end :],
+        size,
+        offset=first.end,
+        speak_bracketed=body.get("speakBracketedText") is True,
+    )
+    if first.audio is not None:
+        for part in rest:
+            part.error = "Not sent: the server could not store the audio of another part."
+    elif rest:
+        await _voice_other_parts(rest, _pinned_to(body, link), pace, deadline=deadline)
+
+    parts = [first, *rest]
+    voiced = [part for part in parts if part.voiced]
+    missing = [part for part in parts if not part.voiced]
+    offsets: list[Any] = narration.offsets(parts)
+    joined, not_joined = None, ""
+    if not missing and len(parts) > 1:
+        joined, not_joined = await _join_parts(parts, deadline=deadline - _JOIN_MIN_S)
+        if joined:
+            offsets = _joined_offsets(joined, parts) or offsets
+    entries = [
+        _part_entry(number, part, offset)
+        for number, (part, offset) in enumerate(zip(parts, offsets, strict=True), 1)
+        if part.voiced
+    ]
+    merged = narration.merged_link(parts)
+    clips = [
+        _Clip(
+            offset=offset,
+            url=(part.link or {}).get("url"),
+            synthesis_id=(part.link or {}).get("id"),
+            audio=part.audio,
+            content_type=str((part.link or {}).get("contentType")),
+        )
+        for part, offset in zip(parts, offsets, strict=True)
+        if not missing and None not in offsets
+    ]
+    mixed = merged["model"] is None and len(voiced) > 1 and bool(link.get("model"))
+    mixed_note = (
+        "The parts were not all voiced by one model, so the voice can change between them."
+        if mixed
+        else ""
+    )
+
+    if joined:
+        out = await _linked_result(
+            {**merged, **joined},
+            too_large_to_transcribe=(
+                "This clip is larger than audio.transcribe accepts "
+                f"({_MAX_AUDIO_BYTES // (1024 * 1024)} MB). To transcribe it, pass each "
+                "synthesis_id in `parts` instead; nothing has to be synthesized again."
+            ),
+        )
+        out.structured_content["parts"] = entries
+        lines = [f"Voiced in {len(parts)} parts and joined into one file.", mixed_note]
+        return with_text_line(out, "\n".join(filter(None, lines))), clips
+    if len(parts) == 1 and first.audio is None:
+        return await _linked_result(link), clips
+
+    usage = _usage_fields(merged["usage"])
+    notes = _spoken_text_notes(merged["warnings"])
+    payload: dict[str, Any] = {
+        "complete": not missing,
+        "parts": entries,
+        "provider": merged["provider"],
+        "model": merged["model"],
+        "sample_rate": link.get("sampleRate"),
+        **usage,
+    }
+    if "pronunciationsApplied" in merged:
+        payload["pronunciations_applied"] = merged["pronunciationsApplied"]
+    if notes:
+        payload["warnings"] = notes
+    route = " ".join(str(merged[key]) for key in ("provider", "model") if merged[key])
+    count = f"{len(voiced)} of {len(parts)}" if missing else f"all {len(parts)}"
+    lines = [
+        f"Voiced {count} parts of the text{f' ({route})' if route else ''}."
+        + (" The narration is not complete, so its parts are not joined." if missing else ""),
+        not_joined,
+        _usage_line(usage).strip(),
+        *notes,
+        mixed_note,
+        *(_part_line(entry) for entry in entries),
+    ]
+    if missing:
+        payload["missing_parts"], missing_lines = _missing_parts(parts, body, link)
+        lines += missing_lines
+    else:
+        lines.append(
+            "Play the parts in this order. All of the text is voiced and billed, so nothing has "
+            "to be synthesized again."
+        )
+    if any(part.link and part.link.get("id") for part in voiced):
+        lines.append(
+            "audio.synthesis.get with a part's synthesis_id gives a fresh link for about 24 "
+            "hours and bills nothing."
+        )
+    payload = {key: value for key, value in payload.items() if value is not None}
+    out = result(payload, text="\n".join(filter(None, lines)), summary_only=True)
+    unstored = [
+        (part.audio, str((part.link or {}).get("contentType")))
+        for part in voiced
+        if part.audio is not None
+    ]
+    return with_unstored_audio(out, unstored), clips
+
+
+def _missing_parts(
+    parts: list[narration.Part], body: dict[str, Any], link: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """What was not voiced, and how to voice only that."""
+    entries, lines = [], []
+    for number, part in enumerate(parts, 1):
+        if part.voiced:
+            continue
+        reason = part.error or "Not sent."
+        entries.append(
+            {
+                "part": number,
+                "start_char": part.start,
+                "end_char": part.end,
+                "text_excerpt": narration.excerpt(part.text),
+                "reason": reason,
+                "may_be_billed": part.may_be_billed,
+            }
+        )
+        billed = (
+            "It is not known whether this part was billed. Ask the user before sending it again."
+            if part.may_be_billed
+            else "This part was not billed."
+        )
+        lines.append(
+            f"Missing part {number}: characters {part.start + 1} to {part.end} of the text, "
+            f"{narration.excerpt(part.text)}. {reason} {billed}"
+        )
+    pinned = _pinned_to(body, link)
+    same = {key: pinned[key] for key in ("constraints", "sampleRate") if key in pinned}
+    lines.append(
+        "Do not send the full text again: the finished parts are billed and would be billed "
+        "again. To complete the narration, send only the text of the missing parts, one part "
+        "per call, with the same voice"
+        + (f" and {json.dumps(same)[1:-1]} so that it sounds the same." if same else ".")
+    )
+    return entries, lines
+
+
+@dataclass(frozen=True)
+class _Clip:
+    """One finished clip to time, and where it starts in the narration."""
+
+    offset: float
+    url: str | None
+    synthesis_id: str | None
+    audio: bytes | None
+    content_type: str
+
+
+def _result_clip(synthesized: ToolResult) -> _Clip:
+    payload = synthesized.structured_content or {}
+    audio = payload.get("audio_base64")
+    return _Clip(
+        offset=0.0,
+        url=payload.get("url"),
+        synthesis_id=payload.get("synthesis_id"),
+        audio=base64.b64decode(audio) if audio else None,
+        content_type=str(payload.get("content_type") or "audio/wav"),
+    )
+
+
+def _body_language(body: dict[str, Any]) -> str | None:
+    """The request's language. The server also takes `intent` as a bare code like "es"."""
+    intent = body.get("intent")
+    if isinstance(intent, str) and _LANGUAGE_CODE.fullmatch(intent.strip()):
+        return intent.strip()
+    language = _json_object(intent).get("language")
+    return language if isinstance(language, str) and language else None
+
+
+async def _time_clip(clip: _Clip, language: str) -> dict[str, Any]:
+    """The transcription payload for one clip, with its `words`."""
+    audio, content_type = clip.audio, clip.content_type
+    if audio is None:
+        url = clip.url
+        if not url and clip.synthesis_id:
+            url = (await _fresh_synthesis_link(clip.synthesis_id))["url"]
+        if not url:
+            raise ToolError("the clip has no link")
+        audio, content_type = await _fetch_audio(url)
+    out = await _transcribe_bytes(
+        audio, content_type=content_type, language=language, keywords=None, word_timestamps=True
+    )
+    return out.structured_content or {}
+
+
+def _word_time_lines(words: list[dict[str, Any]], max_chars: int) -> list[str]:
+    """The word times for a model that reads only text, and which words are left out."""
+    listed, count = narration.compact_words(words, max_chars)
+    lines = []
+    if count:
+        lines += [
+            "Word times (each word, then its start in seconds; the end follows only before a "
+            "pause, otherwise the word ends where the next one starts):",
+            listed,
+        ]
+    if count < len(words):
+        since = narration.format_timing(words[count]["start"])
+        lines.append(
+            f"This text leaves out the times of the last {len(words) - count} of {len(words)} "
+            f"words, from {since} on. They are in `words` of the structured result, already paid "
+            "for. If you cannot read that, use the sentence times above, which are complete; a "
+            "new transcription is billed again."
+        )
+    return lines
+
+
+async def _with_timings(
+    synthesized: ToolResult, clips: list[_Clip], language: str, *, started: float
+) -> ToolResult:
+    """The result with sentence and word times. Never fails audio that is already billed."""
+    if not clips:
+        complete = (synthesized.structured_content or {}).get("complete") is not False
+        reason = (
+            "the length of a part is not known" if complete else "the narration is not complete"
+        )
+        return with_text_line(synthesized, f"No word times were made, because {reason}.")
+    give_up_at = started + _LINKED_SYNTHESIS_TIMEOUT_S - _NARRATION_WAIT_S
+    turn = asyncio.Semaphore(_TIMING_CONCURRENCY)
+
+    async def one(clip: _Clip) -> dict[str, Any] | str:
+        async with turn:
+            left = give_up_at - time.monotonic()
+            if left < _TIMING_MIN_S:
+                return "not started: there was not enough time left in this call"
+            try:
+                return await asyncio.wait_for(_time_clip(clip, language), timeout=left)
+            except asyncio.TimeoutError:
+                return "the transcription did not finish in time and may be billed"
+            except ToolError as exc:
+                return str(exc).split("; trace_id=", 1)[0]
+            except Exception as exc:
+                logger.warning("audio.synthesize could not time a clip: %s", type(exc).__name__)
+                return "the transcription failed"
+
+    timed = await asyncio.gather(*(one(clip) for clip in clips))
+    words: list[dict[str, Any]] = []
+    problems: dict[int, str] = {}
+    costs: list[Any] = []
+    balances: list[float] = []
+    for number, (clip, transcript) in enumerate(zip(clips, timed, strict=True), 1):
+        if isinstance(transcript, str):
+            problems[number] = transcript
+            continue
+        costs.append(transcript.get("cost_usd"))
+        if "balance_after_usd" in transcript:
+            balances.append(transcript["balance_after_usd"])
+        heard = narration.offset_words(transcript.get("words") or [], clip.offset)
+        words += heard
+        warnings = transcript.get("warnings") or []
+        if not heard:
+            problems[number] = "the transcript has no word times"
+        elif any(w.get("kind") in ("transcript_truncated", "words_truncated") for w in warnings):
+            problems[number] = "the transcript stops before the end of the audio"
+
+    payload = dict(synthesized.structured_content or {})
+    sentences = narration.sentences_from_words(words)
+    payload["sentences"], payload["words"] = sentences, words
+    lines: list[str] = []
+    if costs and not payment.hides_pricing():
+        if "cost_usd" in payload and all(cost is not None for cost in costs):
+            timing_cost = round(sum(costs), 6)
+            payload["timing_cost_usd"] = timing_cost
+            payload["cost_usd"] = round(payload["cost_usd"] + timing_cost, 6)
+            lines.append(
+                f"The word times cost {_usd(timing_cost)} more, "
+                f"{_usd(payload['cost_usd'])} in total."
+            )
+        else:
+            lines.append("The word times are billed as a transcription, on top of the speech.")
+    if balances:
+        payload["balance_after_usd"] = min(balances)
+        lines.append(f"Balance after: {_usd(min(balances))}.")
+    if problems:
+        payload["timings_missing_parts"] = list(problems)
+        lines.append(
+            "Word times are missing or not complete. "
+            + " ".join(
+                (f"Part {number}: " if len(clips) > 1 else "") + reason.rstrip(".") + "."
+                for number, reason in problems.items()
+            )
+            + " The audio itself is complete, so do not synthesize it again."
+        )
+        if any(clip.synthesis_id for clip in clips) and session_can_call("audio.transcribe"):
+            lines.append(
+                "audio.transcribe with a clip's synthesis_id and word_timestamps=true gives its "
+                "word times, billed as a transcription."
+                + (" Add the part's offset_seconds to them." if len(clips) > 1 else "")
+            )
+    if sentences:
+        lines.append("Sentence times (start-end, m:ss):")
+        lines.extend(
+            f"[{narration.format_timing(sentence['start'])}-"
+            f"{narration.format_timing(sentence['end'])}] {sentence['text']}"
+            for sentence in sentences
+        )
+        used = sum(len(block.text) for block in synthesized.content if block.type == "text")
+        used += sum(len(line) + 1 for line in lines)
+        lines += _word_time_lines(words, min(_WORD_TIMES_MAX_CHARS, TEXT_CHAR_CEILING - used))
+    timed_result = ToolResult(
+        content=synthesized.content,
+        structured_content=payload,
+        meta=synthesized.meta,
+        is_error=synthesized.is_error,
+    )
+    return with_text_line(timed_result, "\n".join(lines)) if lines else timed_result
+
+
+async def _preview_voices(body: dict[str, Any], voices: list[str], *, started: float) -> ToolResult:
+    """A short sample of the text in each voice, to choose one before the full run."""
+    asked = list(dict.fromkeys(v.strip() for v in voices if isinstance(v, str) and v.strip()))
+    chosen, left_out = asked[:_PREVIEW_MAX_VOICES], asked[_PREVIEW_MAX_VOICES:]
+    if not chosen:
+        raise ToolError("preview_voices needs at least one voice id.")
+    sample = narration.first_sentence(
+        str(body.get("text") or ""),
+        _PREVIEW_MAX_CHARS,
+        speak_bracketed=body.get("speakBracketedText") is True,
+    )
+    if not sample:
+        raise ToolError("Send text with at least one sentence to preview the voices with.")
+
+    samples = [narration.Part(0, len(sample), sample) for _ in chosen]
+    failures = await asyncio.gather(
+        *(
+            _voice_part(
+                part,
+                {**body, "voice": voice},
+                give_up_at=started + _LINKED_SYNTHESIS_TIMEOUT_S - _NARRATION_WAIT_S,
+            )
+            for part, voice in zip(samples, chosen, strict=True)
+        )
+    )
+    if not any(part.voiced for part in samples):
+        failure = failures[0]
+        if isinstance(failure, ToolError):
+            raise failure
+        raise tool_error(
+            failure, next_step=next_step_for_error(failure, path="/v1/synthesize")
+        ) from failure
+
+    previews: list[dict[str, Any]] = []
+    lines = [f'Voice previews of: "{sample}"']
+    for voice, part in zip(chosen, samples, strict=True):
+        if not part.voiced:
+            billed = " It may still be billed." if part.may_be_billed else ""
+            previews.append(
+                {"voice": voice, "error": part.error, "may_be_billed": part.may_be_billed}
+            )
+            lines.append(f"- {voice}: failed. {part.error}{billed}")
+            continue
+        entry = _part_entry(1, part, None)
+        for key in ("part", "start_char", "end_char"):
+            entry.pop(key)
+        previews.append({"voice": voice, **entry})
+        route = " ".join(str(entry[key]) for key in ("provider", "model") if key in entry)
+        where = _part_line({**entry, "part": 1}).split(": ", 1)[1]
+        lines.append(f"- {voice}{f' ({route})' if route else ''}: {where}")
+    merged = narration.merged_link(samples)
+    usage = _usage_fields(merged["usage"])
+    payload: dict[str, Any] = {"sample_text": sample, "previews": previews, **usage}
+    # The sample is one sentence, so a listed word that it does not have is no fault.
+    notes = _spoken_text_notes(
+        [w for w in merged["warnings"] if w.get("kind") != "pronunciations_unused"]
+    )
+    if "pronunciationsApplied" in merged:
+        payload["pronunciations_applied"] = merged["pronunciationsApplied"]
+    if notes:
+        payload["warnings"] = notes
+    if left_out:
+        payload["not_previewed"] = left_out
+        lines.append(f"Not voiced (at most {_PREVIEW_MAX_VOICES}): {', '.join(left_out)}.")
+    lines += [
+        _usage_line(usage).strip(),
+        *notes,
+        "The full text is not voiced yet. audio.synthesize with the chosen voice and without "
+        "preview_voices does that.",
+    ]
+    out = result(payload, text="\n".join(filter(None, lines)), summary_only=True)
+    return with_unstored_audio(
+        out,
+        [
+            (part.audio, str((part.link or {}).get("contentType")))
+            for part in samples
+            if part.audio is not None
+        ],
     )
 
 
@@ -1700,6 +2583,10 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
         link = json.loads(content)
     except ValueError:
         link = None
+    return await _linked_result(link)
+
+
+async def _linked_result(link: Any, *, too_large_to_transcribe: str | None = None) -> ToolResult:
     url = link.get("url") if isinstance(link, dict) else None
     if not isinstance(url, str) or not url.startswith("https://"):
         raise ToolError("Speko synthesize returned no audio link.")
@@ -1753,7 +2640,8 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
     # audio.transcribe fetches at most _MAX_AUDIO_BYTES, so a longer clip is not
     # offered as its input: following that step would only fail.
     transcribe_step = (
-        "This clip is larger than audio.transcribe accepts "
+        too_large_to_transcribe
+        or "This clip is larger than audio.transcribe accepts "
         f"({_MAX_AUDIO_BYTES // (1024 * 1024)} MB); synthesize shorter text to "
         "transcribe it."
         if isinstance(size, int) and size > _MAX_AUDIO_BYTES
@@ -2244,6 +3132,24 @@ async def transcribe_audio(
             "Send audio_url (an https link to the audio file) or synthesis_id (from a "
             "synthesis result)."
         )
+    return await _transcribe_bytes(
+        audio,
+        content_type=content_type,
+        language=language,
+        keywords=keywords,
+        word_timestamps=word_timestamps,
+    )
+
+
+async def _transcribe_bytes(
+    audio: bytes,
+    *,
+    content_type: str,
+    language: str,
+    keywords: list[str] | None,
+    word_timestamps: bool,
+) -> ToolResult:
+    """Transcribe fetched audio; shared by audio.transcribe and narration timings."""
     router_token = http_client.router_bearer_token()
 
     # The Router is the current transcription product, and its automatic

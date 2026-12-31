@@ -98,6 +98,7 @@ class SpekoApiError(RuntimeError):
         top_up_url: str | None = None,
         starter_url: str | None = None,
         starter_path: str = "",
+        retry_after_seconds: int | None = None,
     ) -> None:
         super().__init__(f"Speko API returned {status_code}: {message}")
         self.status_code = status_code
@@ -124,6 +125,8 @@ class SpekoApiError(RuntimeError):
         self.top_up_url = top_up_url
         self.starter_url = starter_url
         self.starter_path = starter_path
+        # The `Retry-After` header of a 429, when it is a number of seconds.
+        self.retry_after_seconds = retry_after_seconds
         # Set by the tool that made the refused request: how to repeat it
         # unchanged once the user has paid. Appended to every rendering.
         self.retry_step: str | None = None
@@ -431,6 +434,7 @@ def _raise_api_error(resp: httpx.Response) -> NoReturn:
         retryable=details.retryable,
         top_up_url=details.top_up_url,
         starter_url=details.starter_url,
+        retry_after_seconds=_header_count(resp.headers.get("retry-after")),
     )
 
 
@@ -1026,10 +1030,10 @@ def tool_error_message(exc: Exception, *, next_step: str) -> str:
     if isinstance(exc, SpekoApiError) and exc.credit_exhausted:
         return credit_exhausted_message(exc)
     trace_id = getattr(exc, "trace_id", None) or "unavailable"
-    return f"{_error_summary(exc)}; trace_id={trace_id}; next_step={next_step}"
+    return f"{error_summary(exc)}; trace_id={trace_id}; next_step={next_step}"
 
 
-def _error_summary(exc: Exception) -> str:
+def error_summary(exc: Exception) -> str:
     """The error as the model reads it.
 
     Platform's message and `hint` for a payment refusal name amounts and top-up

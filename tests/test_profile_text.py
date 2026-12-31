@@ -200,7 +200,8 @@ async def test_search_ref_is_served_only_beside_voices_search(
         "audio.synthesize", profile
     )
     properties = synthesize.parameters["properties"]
-    assert set(properties) == ({"body", "search_ref"} if served else {"body"})
+    always = {"body", "timestamps", "preview_voices"}
+    assert set(properties) == (always | {"search_ref"} if served else always)
     assert synthesize.parameters["required"] == ["body"]
     assert ("`search_ref`" in (search.description or "")) is served
 

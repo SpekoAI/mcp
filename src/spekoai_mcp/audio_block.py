@@ -169,6 +169,24 @@ def with_compressed_copy(result: ToolResult, mp3: bytes, *, tool: str) -> ToolRe
     )
 
 
+def with_unstored_audio(result: ToolResult, clips: list[tuple[bytes, str]]) -> ToolResult:
+    """Return ``result`` with each clip that has no link attached, for Claude Code hosts."""
+    if not client_takes_audio_block():
+        return result
+    for audio, content_type in clips:
+        mime_type = audio_block_mime_type(content_type)
+        if mime_type and len(audio) <= MAX_AUDIO_BLOCK_BYTES:
+            result = _with_block(
+                result,
+                base64.b64encode(audio).decode("ascii"),
+                mime_type,
+                structured_content=result.structured_content,
+                size=len(audio),
+                tool="audio.synthesize",
+            )
+    return result
+
+
 def _with_block(
     result: ToolResult,
     data: str,
