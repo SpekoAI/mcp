@@ -421,6 +421,7 @@ async def test_transcribe_intent_that_disagrees_with_language_is_left_alone(api:
         ({"speed": "1.25"}, {"speed": 1.25}),
         ({"spokenForm": "true"}, {"spokenForm": True}),
         ({"spokenForm": "False"}, {"spokenForm": False}),
+        ({"speakBracketedText": "true"}, {"speakBracketedText": True}),
         ({"intent": '{"language": "fr"}'}, {"intent": {"language": "fr"}}),
         ({"intent": "de"}, {"intent": {"language": "de"}}),
         ({"intent": "en_US"}, {"intent": {"language": "en-US"}}),

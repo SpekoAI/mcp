@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `voices.search` says how to read `notice` and how to page the Voice Library with `library.next_cursor`. `accent` also takes a country.
+- `agents.update` says that an agent can transfer a call only with a `transfer_call` tool.
+- `audio.synthesize` documents `pronunciations`: `[{word, sayAs}]`, for a word the voice says wrong or an acronym it spells out. The list goes with each request and is not saved. When the server does not confirm that it used the list, the result says so.
+- `audio.synthesize` documents `speakBracketedText`. Text in square brackets is still not spoken by default. The result now names the text that was left out.
+- The `sampleRate` text of `audio.synthesize` no longer says that 16000, 44100 and 48000 usually fail: it depends on the provider and model. The tool description says that OAuth sessions always use the Platform endpoint, never the Router.
 - In Claude Code and Cowork, a synthesized WAV over 8 MB is attached as an MP3 copy (64 kbps), up to about 17 minutes of speech. Before, a clip longer than about 2.5 minutes came only as a download link, which some sandboxes cannot open. The link still gives the full WAV. `audio.synthesis.get` does the same for a stored clip.
 - `sessions.phone.create` no longer calls the workspace's one short call abroad free: the note says it is paid from the workspace's credit.
 - In Claude Code, the server instructions say when the Speko team has replied to a support ticket the user has not read, so the user hears about it at the start of a session, before any Speko tool runs. Other clients get the same instructions as before. The check takes at most 1.5 seconds and a failure only drops the notice.

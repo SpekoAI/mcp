@@ -153,7 +153,11 @@ def _profile_descriptions(profile: str | None) -> dict[str, str]:
             f"{search_ref}"
             "Results are paginated; follow `next_cursor`. A search by `name`, `accent` or "
             "`language` can also return `library`: ElevenLabs Voice Library voices Speko "
-            "has not measured, each with its own `use_with`, usable by voice id. "
+            "has not measured, each with its own `use_with`, usable by voice id. When it "
+            "has a `next_cursor`, pass that as `cursor` with the same filters for more. "
+            "Read `notice` first when present: `data` can be empty or generic while "
+            "`library` has matches. A row with `language_fallback` speaks the language but "
+            "is not labelled for the region asked for. "
             "`price.billed_per_1k_units_usd` is what this workspace pays per 1,000 "
             "`price.billed_unit`s, for `price.language`. `price.estimated_per_min_usd` is "
             "the same rate for a minute of speech at about 900 characters. Rates differ 10x "
@@ -215,13 +219,17 @@ async def search_voices(
         Literal["male", "female", "neutral"] | None,
         Field(description="Voice gender."),
     ] = None,
-    accent: Annotated[str | None, Field(description="Accent, e.g. 'mexican'.")] = None,
+    accent: Annotated[
+        str | None, Field(description="Accent or country, e.g. 'mexican', 'South Africa'.")
+    ] = None,
     name: Annotated[
         str | None,
         Field(description="Part of the voice's name or id, e.g. 'Charon'. Case does not matter."),
     ] = None,
     limit: Annotated[int, Field(ge=1, le=100, description="Page size.")] = 25,
-    cursor: Annotated[str | None, Field(description="next_cursor from the previous page.")] = None,
+    cursor: Annotated[
+        str | None, Field(description="next_cursor or library.next_cursor, same filters.")
+    ] = None,
 ) -> ToolResult:
     """Search the TTS voices Speko can route. The registered description is
     `_profile_descriptions`."""

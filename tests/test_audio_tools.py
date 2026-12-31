@@ -397,6 +397,18 @@ async def test_synthesize_maps_a_single_pin_to_explicit_routing(
     [
         ({"text": "hi", "intent": {"language": "en"}, "speed": 1.2}, "speed"),
         ({"text": "hi", "intent": {"language": "en"}, "spokenForm": True}, "spokenForm"),
+        (
+            {
+                "text": "hi",
+                "intent": {"language": "en"},
+                "pronunciations": [{"word": "hi", "sayAs": "high"}],
+            },
+            "pronunciations",
+        ),
+        (
+            {"text": "hi", "intent": {"language": "en"}, "speakBracketedText": True},
+            "speakBracketedText",
+        ),
         ({"text": "hi", "intent": {"language": "en"}, "instructions": "warmly"}, "instructions"),
         ({"text": "hi", "intent": {"language": "en"}, "model": "sonic-2"}, "bare model id"),
         ({"text": "hi", "intent": {"language": "en", "region": "us"}}, "intent.region"),
@@ -838,6 +850,47 @@ async def test_linked_synthesis_without_a_url_is_an_error(
 
     with pytest.raises(ToolError, match="no audio link"):
         await action_tools.synthesize_speech({"text": "hi", "intent": {"language": "en"}})
+
+
+async def test_linked_synthesis_names_the_text_that_was_not_spoken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    warnings = [
+        {"kind": "param_dropped", "param": "speed", "reason": "unsupported"},
+        {"kind": "bracketed_text_removed", "message": "Not read.", "removed": ["Sales", "Enter"]},
+    ]
+    big = action_tools._INLINE_AUDIO_MAX_BYTES + 1
+    _platform_returning(monkeypatch, _link_response(sizeBytes=big, warnings=warnings))
+
+    out = await action_tools.synthesize_speech({"text": "hi", "intent": {"language": "en"}})
+
+    assert out.structured_content["warnings"] == ["Not read. Not spoken: [Sales], [Enter]."]
+    assert "Not spoken: [Sales], [Enter]." in out.content[0].text
+
+
+@pytest.mark.parametrize(
+    ("link", "listed", "warned"),
+    [
+        ({}, True, True),
+        ({"pronunciationsApplied": True}, True, False),
+        ({"pronunciationsApplied": False}, True, False),
+        ({}, False, False),
+    ],
+)
+async def test_a_server_that_ignores_pronunciations_is_not_passed_over(
+    monkeypatch: pytest.MonkeyPatch, link: dict[str, Any], listed: bool, warned: bool
+) -> None:
+    big = action_tools._INLINE_AUDIO_MAX_BYTES + 1
+    _platform_returning(monkeypatch, _link_response(sizeBytes=big, **link))
+    body: dict[str, Any] = {"text": "Isa", "intent": {"language": "en"}}
+    if listed:
+        body["pronunciations"] = [{"word": "Isa", "sayAs": "ee sah"}]
+
+    out = await action_tools.synthesize_speech(body)
+
+    texts = " ".join(getattr(block, "text", "") for block in out.content)
+    assert ("did not confirm that it used `pronunciations`" in texts) is warned
+    assert out.structured_content.get("pronunciations_applied") == link.get("pronunciationsApplied")
 
 
 async def test_the_synthesis_link_is_a_fetchable_transcription_source(

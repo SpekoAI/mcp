@@ -295,8 +295,13 @@ async def test_docs_get_pages_through_a_doc_and_lists_the_index(
     assert len(first["text"]) == 1_000 and first["next_offset"] == 1_000
     second = await get_doc("llms-full", offset=first["next_offset"], max_chars=1_000)
     assert second["offset"] == 1_000 and second["text"] != first["text"]
-    whole = await get_doc("benchmark-stt", max_chars=40_000)
-    assert whole["next_offset"] is None and whole["total_chars"] == len(whole["text"])
+    # The doc is the live board, so its length changes: follow it to the end.
+    text, offset = "", 0
+    while offset is not None:
+        page = await get_doc("benchmark-stt", offset=offset, max_chars=40_000)
+        assert page["next_offset"] is None or page["next_offset"] > offset
+        text, offset = text + page["text"], page["next_offset"]
+    assert page["total_chars"] == len(text)
     index = await get_doc("index")
     assert "spekoai://docs/benchmark-stt" in index["text"]
     with pytest.raises(ToolError, match='docs.get\\("index"\\)'):

@@ -1091,9 +1091,14 @@ def synthesize_body_doc(profile: str | None) -> str:
         "get the provider's default), model (upstream model such as 'inworld-tts-2' or "
         "'tts-rt-v2'), speed (0.5-2), instructions (speaking-style text, applied only when "
         "the resolved model is instruction-capable), spokenForm (bool; normalizes markdown, "
-        "URLs and numbers before synthesis), sampleRate (omit it: 24000 is the rate nearly "
-        "every provider serves, and 16000, 44100 or 48000 usually leave no provider and fail "
-        "with 422), constraints ({allowedProviders?: {tts?: string[]}}; each entry is a "
+        "URLs and numbers before synthesis), pronunciations ([{word, sayAs}], up to 500; use it "
+        "when a word is mispronounced or an acronym is spelled out: {word: 'SUMIFS', sayAs: "
+        "'sum ifs'}; matches whole words in any letter case; not saved, so send it on every "
+        "request), speakBracketedText (bool; text in [square brackets] is not spoken unless "
+        "this is true; voice tags such as [laughs] stay tags), sampleRate (omit it unless the "
+        "user needs a specific rate: nearly every provider serves 24000; 16000, 44100 and "
+        "48000 depend on the provider and model, and a 422 means this one cannot serve it), "
+        "constraints ({allowedProviders?: {tts?: string[]}}; each entry is a "
         "lowercase provider key such as 'inworld' or 'soniox', or "
         f"{pin_source}). The tool takes no reference audio and does not clone a voice."
     )
@@ -1208,10 +1213,16 @@ def update_agent_body_doc(profile: str | None) -> str:
         else ", webhooks ({preCall?|postCall?|status?|analysis?|recording?: {url: string, "
         "headers?: object, timeoutMs?: 100-8000}|null}|null)"
     )
+    transfer = (
+        "; the agent can transfer a call or bring someone in only with a transfer_call "
+        "tool from agents.tools.create"
+        if _serves("agents.tools.create", profile)
+        else ""
+    )
     return (
         "JSON body for PATCH /v1/agents/{id}. All fields optional; only supplied fields "
         "change, and null clears a nullable field. Fields: name (string, <=120 chars), "
-        "systemPrompt (string), voice (string|null), intent ({language: BCP-47 string, "
+        f"systemPrompt (string{transfer}), voice (string|null), intent ({{language: BCP-47 string, "
         "optimizeFor?: 'latency'|'quality'|'cost'}), llmOptions ({temperature?: 0-2, "
         "maxTokens?: int, model?: string, reasoningEffort?: 'none'|'minimal'|'low'|'medium'|"
         "'high'|'xhigh' (nearest value on any reasoning model, ignored elsewhere), "
@@ -1412,8 +1423,10 @@ async def synthesize_speech(
 
     Served by the Speko Router when the request is one the Router's speech body
     can express, and by the Platform endpoint otherwise — a request naming
-    `speed`, `instructions`, `spokenForm`, a bare `model` or more than one
-    allowed provider keeps the knob it asked for rather than losing it.
+    `speed`, `instructions`, `spokenForm`, `pronunciations`,
+    `speakBracketedText`, a bare `model` or more than one allowed provider keeps
+    the knob it asked for rather than losing it. The Router needs a Speko API
+    key, so the Platform endpoint serves every request of an OAuth session.
     """
     started = time.monotonic()
     repeat = top_up_refusal_memory.repeat_refusal(body, tool="audio.synthesize")
@@ -1424,6 +1437,7 @@ async def synthesize_speech(
     except ToolError as error:
         top_up_refusal_memory.remember(body, error)
         raise
+    synthesized = _with_unconfirmed_pronunciations(body, synthesized)
     return await _with_audio_file(
         with_read_aloud_offer(synthesized), tool="audio.synthesize", started=started
     )
@@ -1475,8 +1489,8 @@ async def _synthesize_speech(body: dict[str, Any], search_ref: str | None = None
 
 # Everything the Router's POST /v1/tts/speech body can express. Its shape is
 # {routing, input, voice?, language?, audio}: narrower than the Platform body,
-# with no speed, no speaking-style instructions and no spoken-form
-# normalization. A request naming anything outside this set is served by
+# with no speed, no speaking-style instructions, no spoken-form normalization
+# and no pronunciations. A request naming anything outside this set is served by
 # Platform rather than silently losing the knob it asked for.
 _ROUTER_SPEECH_FIELDS = frozenset({"text", "intent", "voice", "sampleRate", "constraints"})
 _ROUTER_SPEECH_INTENT_FIELDS = frozenset({"language", "optimizeFor"})
@@ -1635,6 +1649,45 @@ def _stored_without_short_link(payload: dict[str, Any], usage_line: str = "") ->
     return result(payload, text=text, summary_only=True)
 
 
+def _with_unconfirmed_pronunciations(body: dict[str, Any], synthesized: ToolResult) -> ToolResult:
+    """Say so when the server did not confirm the request's `pronunciations`.
+
+    A server that predates the field drops it without an error, and the clip
+    then has the mispronunciation the caller asked to fix.
+    """
+    confirmed = "pronunciations_applied" in (synthesized.structured_content or {})
+    if confirmed or not body.get("pronunciations"):
+        return synthesized
+    note = (
+        "The server did not confirm that it used `pronunciations`. If the words still sound "
+        "wrong, write them in `text` the way they should be said."
+    )
+    return ToolResult(
+        content=[*synthesized.content, TextContent(type="text", text=note)],
+        structured_content=synthesized.structured_content,
+        meta=synthesized.meta,
+        is_error=synthesized.is_error,
+    )
+
+
+def _spoken_text_notes(warnings: Any) -> list[str]:
+    """The server's warnings about text not spoken as written, one line each."""
+    notes: list[str] = []
+    for item in warnings if isinstance(warnings, list) else []:
+        message = item.get("message") if isinstance(item, dict) else None
+        if not isinstance(message, str) or not message:
+            continue
+        removed = item.get("removed")
+        if isinstance(removed, list) and removed:
+            message += " Not spoken: " + ", ".join(f"[{span}]" for span in removed) + "."
+        notes.append(message)
+    return notes
+
+
+def _note_lines(notes: list[str]) -> str:
+    return "".join(f"{note}\n" for note in notes)
+
+
 async def _linked_synthesis_result(content: bytes) -> ToolResult:
     """The result for a `/v1/synthesize` answer with `delivery: 'link'`."""
     try:
@@ -1664,6 +1717,11 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
             payload[key] = link[key]
     usage = _usage_fields(link.get("usage"))
     payload.update(usage)
+    if isinstance(link.get("pronunciationsApplied"), bool):
+        payload["pronunciations_applied"] = link["pronunciationsApplied"]
+    notes = _spoken_text_notes(link.get("warnings"))
+    if notes:
+        payload["warnings"] = notes
 
     # The bundled player (and hosts that save the payload) read `audio_base64`;
     # a text-only host gets nothing from it and relies on the URL in the text.
@@ -1676,7 +1734,7 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
         payload["audio_base64"] = base64.b64encode(audio).decode("ascii")
 
     if link.get("shortLinkUnavailable") and "synthesis_id" in payload:
-        return _stored_without_short_link(payload, _usage_line(usage))
+        return _stored_without_short_link(payload, _usage_line(usage) + _note_lines(notes))
 
     if isinstance(duration, int | float):
         length = f"{duration:.1f} s"
@@ -1712,6 +1770,7 @@ async def _linked_synthesis_result(content: bytes) -> ToolResult:
         f"Synthesized {length} of {content_type}{f' ({route})' if route else ''}.\n"
         f"Download link (valid{expires}): {url}\n"
         f"{_usage_line(usage)}"
+        f"{_note_lines(notes)}"
         f"{transcribe_step}{relink_step}"
     )
     return result(payload, text=text, summary_only=True)

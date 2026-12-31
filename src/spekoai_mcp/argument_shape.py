@@ -284,9 +284,10 @@ def _repair_synthesize_body(body: dict[str, Any]) -> dict[str, Any]:
     speed = body.get("speed")
     if isinstance(speed, str) and _NUMBER.fullmatch(speed.strip()):
         body["speed"] = float(speed)
-    spoken = body.get("spokenForm")
-    if isinstance(spoken, str) and spoken.strip().lower() in ("true", "false"):
-        body["spokenForm"] = spoken.strip().lower() == "true"
+    for flag in ("spokenForm", "speakBracketedText"):
+        value = body.get(flag)
+        if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+            body[flag] = value.strip().lower() == "true"
     intent = body.get("intent")
     if isinstance(intent, str):
         parsed = _as_object(intent)

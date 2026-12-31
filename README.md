@@ -241,8 +241,8 @@ Configuration:
   and not the OAuth delegation token. `audio.transcribe` also falls back for any
   container but WAV/PCM, which the Router does not decode. `audio.synthesize`
   falls back when the body names something the Router's speech body cannot say:
-  `speed`, `instructions`, `spokenForm`, a bare `model`, an `intent.region`, or
-  more than one allowed provider;
+  `speed`, `instructions`, `spokenForm`, `pronunciations`, `speakBracketedText`,
+  a bare `model`, an `intent.region`, or more than one allowed provider;
 - `SPEKOAI_OAUTH_ISSUER` — Better Auth issuer, for example
   `https://platform.speko.ai/api/auth`;
 - `SPEKOAI_MCP_BASE_URL` — public MCP origin used to derive the exact resource
