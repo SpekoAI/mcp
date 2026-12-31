@@ -1177,6 +1177,38 @@ async def test_synthesize_rejected_own_key_points_at_provider_keys_not_gateway(
     assert "gateway.provider_credentials keys serve the Router only" in message
 
 
+async def test_synthesize_managed_key_failure_with_curated_hint_is_not_byok(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """tkt_00e74cb6b0564b80: the curated hint quotes a rejected-key line as an example."""
+
+    async def fake_raw(
+        method: str, path: str, *, body: Any = None, timeout: float = 60.0
+    ) -> SpekoRawResponse:
+        raise http_client.SpekoApiError(
+            503,
+            "All providers failed (1 attempted): The provider is temporarily unavailable. "
+            "Read the per-provider reasons in the message. A line such as `Your ElevenLabs "
+            "key was rejected (401)` means the provider refused your own key saved with "
+            "`PUT /v1/providers`: replace it there, or remove it with `DELETE "
+            "/v1/providers/:provider` to use Speko's key.",
+            trace_id="req-4",
+            code="ALL_PROVIDERS_FAILED",
+        )
+
+    monkeypatch.setattr(http_client, "router_bearer_token", lambda: None)
+    monkeypatch.setattr(http_client, "call_speko_api_raw", fake_raw)
+
+    with pytest.raises(ToolError) as error:
+        await action_tools.synthesize_speech(
+            {"text": "bonjour", "voice": "Fenrir", "intent": {"language": "fr-FR"}}
+        )
+
+    message = str(error.value)
+    assert action_tools.BYOK_KEY_REJECTED_NEXT_STEP not in message
+    assert action_tools.SYNTHESIZE_PROVIDERS_FAILED_NEXT_STEP in message
+
+
 # --- expired Speko links ---------------------------------------------------
 
 GCS_EXPIRED_V4 = (
